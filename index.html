@@ -129,7 +129,7 @@ function superPage(){
  const companies=s.allRestaurants;
  return controls()+'<div class="panel"><h2 class="section">🏪 Estabelecimentos cadastrados</h2><div class="grid">'+
  [['Cadastrados',companies.length],['Pagantes',companies.filter(c=>c.status==='active'&&!c.is_demo).length],['Inadimplentes',companies.filter(c=>c.status==='past_due').length],['Empresas de teste',companies.filter(c=>c.is_demo).length]]
- .map(x=>'<div class="stat"><span>'+x[0]+'</span><strong>'+x[1]+'</strong></div>').join('')+'</div><hr>'+companies.map(x=>'<div class="order"><strong>'+esc(x.name)+'</strong><p class="muted">'+esc(x.beach||'')+' · '+esc(x.status)+(x.is_demo?' · TESTE':'')+'</p></div>').join('')+'<hr><h3>Cadastrar restaurante</h3><form id="restaurantForm"><label>Nome</label><input name="name" required><label>Identificador no link (sem acentos)</label><input name="slug" pattern="[a-z0-9-]{3,60}" required><label>Praia</label><input name="beach" value="Praia de Tamandaré"><p><button class="btn primary" type="submit">Criar estabelecimento</button></p></form></div>';
+ .map(x=>'<div class="stat"><span>'+x[0]+'</span><strong>'+x[1]+'</strong></div>').join('')+'</div><hr>'+companies.map(x=>'<div class="order"><strong>'+esc(x.name)+'</strong><p class="muted">'+esc(x.beach||'')+' · '+esc(x.status)+(x.is_demo?' · TESTE':'')+ '</p>'+(x.is_demo?'':'<label>Mensalidade / acesso</label><select data-company-status="'+esc(x.id)+'">'+['trial','active','past_due','suspended'].map(st=>'<option value="'+st+'" '+(st===x.status?'selected':'')+'>'+({trial:'Pendente',active:'Em dia',past_due:'Inadimplente',suspended:'Suspenso'}[st])+'</option>').join('')+'</select>')+'</div>').join('')+'<hr><h3>Cadastrar restaurante</h3><form id="restaurantForm"><label>Nome</label><input name="name" required><label>Identificador no link (sem acentos)</label><input name="slug" pattern="[a-z0-9-]{3,60}" required><label>Praia</label><input name="beach" value="Praia de Tamandaré"><p><button class="btn primary" type="submit">Criar estabelecimento</button></p></form></div>';
 }
 function render(){
  nav();header();$('app').innerHTML=s.view==='Cliente'?clientPage():staffPage();
@@ -227,7 +227,7 @@ document.addEventListener('click',async e=>{
  const v=e.target.closest('[data-view]');if(v){s.view=v.dataset.view;await sync();return;}
  const b=e.target.closest('[data-action]');if(b){await action(b.dataset.action,b.dataset.id);return;}
 });
-document.addEventListener('change',e=>{if(e.target.id==='location')s.loc=s.locations.find(x=>x.id===e.target.value)||s.loc;});
+document.addEventListener('change',async e=>{if(e.target.id==='location')s.loc=s.locations.find(x=>x.id===e.target.value)||s.loc;if(e.target.matches('[data-company-status]')){try{const r=await db.from('restaurants').update({status:e.target.value}).eq('id',e.target.dataset.companyStatus).select('id');if(r.error)throw r.error;notify('Situação atualizada com sucesso.');}catch(err){error(err);}}});
 document.addEventListener('submit',async e=>{
  if(e.target.id==='loginForm'){e.preventDefault();try{const f=new FormData(e.target),r=await db.auth.signInWithPassword({email:String(f.get('email')),password:String(f.get('password'))});if(r.error)throw r.error;await sync();notify('Login efetuado.');}catch(err){error(err);}return;}
  if(e.target.id==='productForm'){e.preventDefault();await saveProduct(e.target);return;}
