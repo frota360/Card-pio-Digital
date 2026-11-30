@@ -29,7 +29,7 @@ const btn=(text,action,id='',klass='alt')=>'<button type="button" class="btn '+k
 const option=(val,label)=>'<option value="'+esc(val)+'">'+esc(label)+'</option>';
 const statusMap={received:'Recebido',preparing:'Em preparo',ready:'Pronto',out_for_delivery:'Saiu para entrega',delivered:'Entregue',canceled:'Cancelado'};
 function nav(){
- $('nav').innerHTML=['Cliente','Garçom','Cozinha','Restaurante','Superadmin'].map(v=>'<button class="'+(s.view===v?'on':'')+'" data-view="'+v+'">'+v+'</button>').join('');
+ $('nav').innerHTML=['Cliente','Garçom','Cozinha','Restaurante','Superadmin'].map(v=>'<button class="'+(s.view===v?'on':'')+'" data-view="'+v+'">'+v+'</button>').join('')+(s.session?'<button type="button" data-action="setpassword" class="btn alt">🔑 Definir minha senha</button>':'');
 }
 function header(){ $('restaurant-title').textContent=s.restaurant?s.restaurant.name:'Ementa360 Beach'; }
 async function publicData(){
@@ -158,6 +158,11 @@ async function action(act,id){
  if(act==='category'){s.category=id;render();return;}
  if(act==='plus'||act==='minus'){s.cart[id]=Math.max(0,(s.cart[id]||0)+(act==='plus'?1:-1));render();return;}
  if(act==='sound'){s.sound=true;beep();notify('Som ativado. Chamadas novas serão verificadas em tempo real e por atualização periódica.');return;}
+ if(act==='setpassword'){
+   const {data}=await db.auth.getSession();
+   if(!data?.session)throw Error('Sua sessão expirou. Solicite um novo link de recuperação.');
+   s.recovery=true;render();return;
+ }
  if(act==='forgot'){
    const email=String($('loginForm')?.querySelector('input[name="email"]')?.value||'').trim();
    if(!email)throw Error('Informe seu e-mail no campo de login antes de solicitar a senha.');
@@ -276,8 +281,12 @@ document.addEventListener('submit',async e=>{
 });
 async function init(){
  if(!db){notify('Falha ao carregar Supabase JS. Verifique a conexão com a internet.',true);return;}
+ db.auth.onAuthStateChange((event)=>{
+   if(event==='PASSWORD_RECOVERY')s.recovery=true;
+   // O fluxo de recuperação pode autenticar a sessão antes de abrir a tela.
+   setTimeout(sync,0);
+ });
  await sync();
- db.auth.onAuthStateChange((event)=>{if(event==='PASSWORD_RECOVERY')s.recovery=true;setTimeout(sync,0);});
  db.channel('ementa360-staff-v4').on('postgres_changes',{event:'*',schema:'public',table:'orders'},()=>{if(s.view!=='Cliente')sync()})
  .on('postgres_changes',{event:'*',schema:'public',table:'waiter_calls'},()=>{if(s.view!=='Cliente')sync()})
  .on('postgres_changes',{event:'*',schema:'public',table:'service_locations'},()=>{if(s.view!=='Cliente')sync()}).subscribe();
