@@ -12,7 +12,7 @@
 @media(max-width:640px){.shell{padding:8px}.hero{border-radius:0 0 19px 19px;padding:20px}.panel{padding:14px}.tablegrid{gap:5px}.tablebtn{font-size:12px}.food{height:155px}}
 </style></head><body><div class="shell"><header class="hero"><div class="row spread"><span class="brand">🌊 EMENTA360 BEACH</span><span class="tag">VERSÃO 4.0 · HOMOLOGAÇÃO</span></div><h1 id="restaurant-title">Empresa Teste Ementa360</h1><p>Cardápio tropical · Praia de Tamandaré · Pernambuco</p><div class="tag">Supabase integrado · Nenhum pagamento real</div></header>
 <nav class="nav" id="nav" aria-label="Navegação principal"></nav><div id="flash"></div><main id="app"></main><footer class="footer">Ementa360 Beach 4.0 · A Empresa Teste é fictícia · Não processa pagamentos reais<br><a href="legacy-v3.4.html">Abrir versão local anterior 3.4</a></footer></div>
-<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.49.10/dist/umd/supabase.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.49.10/dist/umd/supabase.js"></script>
 <script>
 (function(){
 'use strict';
@@ -25,7 +25,7 @@ const esc=t=>String(t==null?'':t).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;'
 const money=n=>Number(n||0).toLocaleString('pt-BR',{style:'currency',currency:'BRL'});
 const notify=(msg,bad)=>{ $('flash').innerHTML='<div class="alert '+(bad?'error':'')+'">'+esc(msg)+'</div>'; if(bad)console.warn(msg); };
 const error=e=>notify(e.message||String(e),true);
-const btn=(text,action,id='',klass='alt')=>'<button class="btn '+klass+'" data-action="'+esc(action)+'" data-id="'+esc(id)+'">'+esc(text)+'</button>';
+const btn=(text,action,id='',klass='alt')=>'<button type="button" class="btn '+klass+'" data-action="'+esc(action)+'" data-id="'+esc(id)+'">'+esc(text)+'</button>';
 const option=(val,label)=>'<option value="'+esc(val)+'">'+esc(label)+'</option>';
 const statusMap={received:'Recebido',preparing:'Em preparo',ready:'Pronto',out_for_delivery:'Saiu para entrega',delivered:'Entregue',canceled:'Cancelado'};
 function nav(){
@@ -79,7 +79,7 @@ function clientPage(){
  const sum=products.reduce((t,p)=>t+p.price*(s.cart[p.id]||0),0);
  const num=products.reduce((t,p)=>t+(s.cart[p.id]||0),0);
  const locationSelect=s.locations.length?'<select id="location">'+s.locations.map(l=>option(l.id,'Mesa '+String(l.number).padStart(2,'0')+' — '+l.status)).join('')+'</select>':'<p class="alert error">Leia o QR Code da mesa para fazer pedidos neste restaurante.</p>';
- return '<div class="panel"><div class="row spread"><div><h2 class="section">🍽️ Cardápio da Praia</h2><p class="muted">Escolha a mesa e faça o pedido para a cozinha.</p></div><span class="pill">20 produtos de teste</span></div>'+
+ return '<div class="panel"><div class="row spread"><div><h2 class="section">🍽️ Cardápio da Praia</h2><p class="muted">Escolha a mesa e faça o pedido para a cozinha.</p></div><span class="pill">'+products.length+' produtos disponíveis</span></div>'+
  '<label>Local de atendimento (QR de demonstração)</label>'+locationSelect+'<div class="row" style="margin-top:12px">'+btn('🔔 Chamar garçom','call')+btn('🧾 Pedir a conta','bill')+'</div></div>'+
  '<div class="grid">'+products.map(productCard).join('')+'</div>'+
  '<div class="panel" style="margin-top:15px"><h2 class="section">🛒 Carrinho</h2><div class="row spread"><strong>'+num+' produtos</strong><strong class="price">'+money(sum)+'</strong></div>'+
