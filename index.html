@@ -19,7 +19,7 @@
 const URL_DB='https://bscfydioobfchbfjhjki.supabase.co';
 const PUBLIC_KEY='sb_publishable_0GjDLJyySy7q7Xgu91KXfA_Px-xpK3H';
 const db=window.supabase?window.supabase.createClient(URL_DB,PUBLIC_KEY,{auth:{persistSession:true,autoRefreshToken:true}}):null;
-const s={view:'Cliente',restaurant:null,locations:[],categories:[],products:[],orders:[],calls:[],memberships:[],allRestaurants:[],session:null,platform:false,cart:{},loc:null,receipt:null,sound:false,selectedTab:'Produtos',payment:'pix',staffRestaurant:null};
+const s={view:'Cliente',restaurant:null,locations:[],categories:[],products:[],orders:[],items:[],calls:[],memberships:[],allRestaurants:[],session:null,platform:false,cart:{},loc:null,receipt:null,sound:false,selectedTab:'Produtos',payment:'pix',staffRestaurant:null};
 const $=id=>document.getElementById(id);
 const esc=t=>String(t==null?'':t).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const money=n=>Number(n||0).toLocaleString('pt-BR',{style:'currency',currency:'BRL'});
@@ -87,16 +87,17 @@ function clientPage(){
 function locName(id){return 'Mesa '+String(s.locations.find(l=>l.id===id)?.number||'?').padStart(2,'0');}
 async function staffData(){
  if(!validRole(['restaurant_admin','manager','waiter','kitchen','cashier']))return;
- let [o,c,l,p]=await Promise.all([
+ let [o,c,l,p,items]=await Promise.all([
  db.from('orders').select('id,status,total,location_id,customer_note,created_at').eq('restaurant_id',s.restaurant.id).is('closed_at',null).order('created_at',{ascending:false}).limit(80),
  db.from('waiter_calls').select('id,type,status,location_id,created_at').eq('restaurant_id',s.restaurant.id).eq('status','pending').order('created_at',{ascending:false}),
  db.from('service_locations').select('id,number,qr_token,status').eq('restaurant_id',s.restaurant.id).order('number'),
- db.from('menu_products').select('id,name,description,price,photo_url,available,category_id').eq('restaurant_id',s.restaurant.id)
+ db.from('menu_products').select('id,name,description,price,photo_url,available,category_id').eq('restaurant_id',s.restaurant.id),
+ db.from('order_items').select('id,order_id,product_name,quantity,station,status,notes').eq('restaurant_id',s.restaurant.id)
  ]);
- for(let x of [o,c,l,p])if(x.error)throw x.error;
+ for(let x of [o,c,l,p,items])if(x.error)throw x.error;
  const oldCalls=s.calls.map(x=>x.id);
- s.orders=o.data;s.calls=c.data;s.locations=l.data;s.products=p.data;
- if(s.sound&&s.view==='Garçom'&&s.calls.some(x=>!oldCalls.includes(x.id))&&oldCalls.length>0)beep();
+ s.orders=o.data;s.items=items.data;s.calls=c.data;s.locations=l.data;s.products=p.data;
+ if(s.sound&&s.view==='Garçom'&&s.calls.some(x=>!oldCalls.includes(x.id)))beep();
 }
 function staffPage(){
  if(!s.session)return loginForm();
@@ -109,11 +110,12 @@ function staffPage(){
  for(let c of s.calls)content+='<div class="order"><strong>'+esc(locName(c.location_id))+' — '+(c.type==='bill'?'🧾 Conta solicitada':'🔔 Atendimento')+'</strong><p class="muted">'+esc(new Date(c.created_at).toLocaleTimeString('pt-BR'))+'</p>'+btn(c.type==='bill'?'Encaminhar ao caixa':'Marcar atendida',c.type==='bill'?'forward_bill':'answer_call',c.id,'primary')+'</div>';
  content+='<div class="panel"><h2 class="section">Pedidos para entrega</h2>'+s.orders.filter(o=>['ready','out_for_delivery'].includes(o.status)).map(o=>'<div class="order"><strong>'+esc(locName(o.location_id))+'</strong> · '+esc(statusMap[o.status])+'<p>'+money(o.total)+'</p>'+btn(o.status==='ready'?'Sair para entrega':'Confirmar entrega',o.status==='ready'?'dispatch':'delivered',o.id,'primary')+'</div>').join('')+'</div>';
  }else if(s.view==='Cozinha'){
- content='<div class="panel"><h2 class="section">👨‍🍳 Fila de preparo</h2><p class="muted">Pedidos novos e em preparo.</p>'+s.orders.filter(o=>['received','preparing'].includes(o.status)).map(o=>'<div class="order"><div class="row spread"><strong>'+esc(locName(o.location_id))+'</strong><span class="pill">'+esc(statusMap[o.status])+'</span></div><p>'+money(o.total)+'</p><p class="muted">'+esc(o.customer_note||'Sem observações')+'</p>'+btn(o.status==='received'?'Iniciar preparo':'Marcar pronto',o.status==='received'?'prepare':'ready',o.id,'primary')+'</div>').join('')+'</div>';
+ content='<div class="panel"><h2 class="section">👨‍🍳 Cozinha e bar</h2><p class="muted">Marque cada item como pronto. O pedido só chama o garçom quando todos os itens estiverem prontos.</p>'+s.orders.filter(o=>['received','preparing'].includes(o.status)).map(o=>'<div class="order"><div class="row spread"><strong>'+esc(locName(o.location_id))+'</strong><span class="pill">'+esc(statusMap[o.status])+'</span></div><p class="muted">'+esc(o.customer_note||'Sem observações')+'</p>'+s.items.filter(x=>x.order_id===o.id).map(i=>'<div class="row spread" style="border-top:1px solid var(--line);padding:9px 0"><div><b>'+i.quantity+'× '+esc(i.product_name)+'</b><br><small class="muted">'+(i.station==='bar'?'🥤 Bar':'🍳 Cozinha')+' · '+esc(statusMap[i.status])+'</small></div>'+(i.status==='ready'?'✅':btn(i.status==='received'?'Preparar':'Marcar pronto',i.status==='received'?'item_prepare':'item_ready',i.id,'primary small'))+'</div>').join('')+'</div>').join('')+'</div>';
  }else{
  const occupied=s.locations.filter(x=>x.status!=='free').length;
  content='<div class="grid"><div class="stat"><span>Mesas ocupadas</span><strong>'+occupied+'/10</strong></div><div class="stat"><span>Pedidos abertos</span><strong>'+s.orders.length+'</strong></div><div class="stat"><span>Contas solicitadas</span><strong>'+s.locations.filter(x=>x.status==='awaiting_payment').length+'</strong></div></div>';
  content+='<div class="panel"><h2 class="section">🪑 Mesas e caixa</h2><div class="tablegrid">'+s.locations.map(l=>'<button class="tablebtn '+(l.status==='free'?'':'chosen')+'" data-action="selecttable" data-id="'+esc(l.id)+'">Mesa '+l.number+'<small>'+esc(l.status)+'</small></button>').join('')+'</div><div id="table-details"></div></div>';
+ if(validRole(['restaurant_admin','manager']))content+='<div class="panel"><h2 class="section">🔗 Links QR das mesas (válidos depois da publicação)</h2><p class="muted">Os links contêm credenciais de mesa. Não compartilhe a lista completa; imprima somente o código da mesa correspondente.</p>'+s.locations.map(l=>'<div class="order"><strong>Mesa '+l.number+'</strong> '+btn('Copiar link QR','copyqr',l.id)+'</div>').join('')+'</div>';
  if(validRole(['restaurant_admin','manager']))content+='<div class="panel"><h2 class="section">📷 Produtos e fotos</h2><p class="muted">Edite os preços e envie uma foto do prato (JPG, PNG, WEBP até 5 MB).</p>'+s.products.map(p=>'<div class="order"><div class="row spread"><b>'+esc(p.name)+'</b><span>'+money(p.price)+'</span>'+btn('Editar','edit',p.id)+'</div></div>').join('')+'</div>';
  }
  return controls()+'<div style="height:12px"></div>'+content;
@@ -161,6 +163,7 @@ async function action(act,id){
   const t=$('orderstatus');if(t)t.textContent=r.data?'Estado: '+(statusMap[r.data.status]||r.data.status)+' · '+money(r.data.total):'Pedido não encontrado';
   return;
  }
+ if(['item_prepare','item_ready'].includes(act)){const r=await db.rpc('staff_item_action',{p_item:id,p_action:act==='item_prepare'?'prepare':'ready'});if(r.error)throw r.error;await staffData();render();notify('Item atualizado.');return;}
  if(['prepare','ready','dispatch','delivered','answer_call','forward_bill'].includes(act)){
   const r=await db.rpc('staff_action',{p_action:act,p_id:id});if(r.error)throw r.error;await staffData();render();notify('Ação concluída.');return;
  }
@@ -174,6 +177,7 @@ async function action(act,id){
  if(act==='pay'){
   const r=await db.rpc('staff_action',{p_action:'confirm_payment',p_id:id,p_method:$('method').value});if(r.error)throw r.error;await staffData();render();notify('Pagamento de teste registrado: '+money(r.data.amount)+'. Mesa liberada.');return;
  }
+ if(act==='copyqr'){const l=s.locations.find(x=>x.id===id);if(!l)throw Error('Mesa inválida');const url=new URL(location.href);url.search='?qr='+encodeURIComponent(l.qr_token);if(location.protocol==='file:')throw Error('Link QR público disponível somente após hospedagem HTTPS.');await navigator.clipboard.writeText(url.toString());notify('Link da Mesa '+l.number+' copiado.');return;}
  if(act==='edit'){
   const p=s.products.find(p=>p.id===id);if(!p)return;
   $('flash').innerHTML='<div class="panel"><h2>Editar produto: '+esc(p.name)+'</h2><form id="productForm" data-product="'+esc(p.id)+'"><label>Nome</label><input name="name" maxlength="100" value="'+esc(p.name)+'" required><label>Descrição</label><textarea name="description">'+esc(p.description||'')+'</textarea><label>Preço</label><input name="price" type="number" step="0.01" min="0" value="'+Number(p.price)+'" required><label>Foto do prato</label><input name="photo" type="file" accept="image/jpeg,image/png,image/webp"><p><button class="btn primary" type="submit">Salvar produto</button></p></form></div>';
