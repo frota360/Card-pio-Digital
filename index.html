@@ -19,7 +19,7 @@
 const URL_DB='https://bscfydioobfchbfjhjki.supabase.co';
 const PUBLIC_KEY='sb_publishable_0GjDLJyySy7q7Xgu91KXfA_Px-xpK3H';
 const db=window.supabase?window.supabase.createClient(URL_DB,PUBLIC_KEY,{auth:{persistSession:true,autoRefreshToken:true}}):null;
-const s={view:'Cliente',restaurant:null,locations:[],categories:[],products:[],orders:[],items:[],calls:[],memberships:[],allRestaurants:[],session:null,platform:false,cart:{},loc:null,receipt:null,sound:false,selectedTab:'Produtos',payment:'pix',staffRestaurant:null,category:'all',sending:false};
+const s={view:'Cliente',restaurant:null,locations:[],categories:[],products:[],orders:[],items:[],calls:[],memberships:[],allRestaurants:[],session:null,platform:false,cart:{},loc:null,receipt:null,sound:false,selectedTab:'Produtos',payment:'pix',staffRestaurant:null,category:'all',sending:false,recovery:new URLSearchParams(location.search).has('reset')||location.hash.includes('type=recovery')||location.hash.includes('type=invite')};
 const $=id=>document.getElementById(id);
 const esc=t=>String(t==null?'':t).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const money=n=>Number(n||0).toLocaleString('pt-BR',{style:'currency',currency:'BRL'});
@@ -63,8 +63,14 @@ function loginForm(){
  return '<div class="panel"><h2 class="section">🔐 Login da equipe</h2><p class="muted">Utilize e-mail e senha do Supabase Auth. Os PINs de teste anteriores não são credenciais seguras.</p>'+
  '<form id="loginForm"><label>E-mail</label><input name="email" type="email" autocomplete="username" required placeholder="funcionario@restaurante.com">'+
  '<label>Senha</label><input name="password" type="password" autocomplete="current-password" required>'+
- '<p><button class="btn primary" type="submit">Entrar</button> '+btn('Criar conta (aguarda aprovação)','signup')+'</p></form>'+
+ '<p><button class="btn primary" type="submit">Entrar</button> '+btn('Criar conta (aguarda aprovação)','signup')+' '+btn('Definir / recuperar senha','forgot')+'</p></form>'+
  '<p class="tiny muted">O administrador da plataforma precisa vincular a conta à Empresa Teste no banco antes de liberar o painel.</p></div>';
+}
+function recoveryPage(){
+ return '<div class="panel"><h2 class="section">🔐 Definir minha senha</h2><p class="muted">Você acessou um link de convite ou recuperação. Escolha uma senha nova para o seu acesso à Ementa360 Beach.</p>'+
+ '<form id="passwordForm"><label>Nova senha</label><input name="password" type="password" minlength="8" autocomplete="new-password" required>'+
+ '<label>Confirmar nova senha</label><input name="confirm" type="password" minlength="8" autocomplete="new-password" required>'+
+ '<p><button class="btn primary" type="submit">Salvar minha senha</button></p></form></div>';
 }
 function controls(){
  return '<div class="row spread"><span class="pill">👤 '+esc(s.session?.user?.email||'Usuário')+'</span>'+btn('Sair','logout')+'</div>';
@@ -106,6 +112,7 @@ async function staffData(){
  if(s.sound&&s.view==='Garçom'&&(s.calls.some(x=>!oldCalls.includes(x.id))||s.orders.some(x=>x.status==='ready'&&!oldReady.has(x.id))))beep();
 }
 function staffPage(){
+ if(s.recovery)return recoveryPage();
  if(!s.session)return loginForm();
  const roles={Garçom:['waiter','restaurant_admin','manager'],Cozinha:['kitchen','restaurant_admin','manager'],Restaurante:['restaurant_admin','manager','cashier']};
  if(s.view==='Superadmin')return superPage();
@@ -135,7 +142,7 @@ function superPage(){
  .map(x=>'<div class="stat"><span>'+x[0]+'</span><strong>'+x[1]+'</strong></div>').join('')+'</div><hr>'+companies.map(x=>'<div class="order"><strong>'+esc(x.name)+'</strong><p class="muted">'+esc(x.beach||'')+' · '+esc(x.status)+(x.is_demo?' · TESTE':'')+ '</p>'+(x.is_demo?'':'<label>Mensalidade / acesso</label><select data-company-status="'+esc(x.id)+'">'+['trial','active','past_due','suspended'].map(st=>'<option value="'+st+'" '+(st===x.status?'selected':'')+'>'+({trial:'Pendente',active:'Em dia',past_due:'Inadimplente',suspended:'Suspenso'}[st])+'</option>').join('')+'</select>')+'</div>').join('')+'<hr><h3>Autorizar administrador de restaurante</h3><p class="muted">A pessoa precisa criar sua conta Auth antes do vínculo.</p><form id="superStaffForm"><label>Restaurante</label><select name="restaurant">'+companies.map(c=>option(c.id,c.name)).join('')+'</select><label>E-mail cadastrado</label><input name="email" type="email" required><label>Nome</label><input name="name" required><p><button type="submit" class="btn primary">Autorizar</button></p></form><hr><h3>Cadastrar restaurante</h3><form id="restaurantForm"><label>Nome</label><input name="name" required><label>Identificador no link (sem acentos)</label><input name="slug" pattern="[a-z0-9-]{3,60}" required><label>Praia</label><input name="beach" value="Praia de Tamandaré"><p><button class="btn primary" type="submit">Criar estabelecimento</button></p></form></div>';
 }
 function render(){
- nav();header();$('app').innerHTML=s.view==='Cliente'?clientPage():staffPage();
+ nav();header();$('app').innerHTML=s.recovery?recoveryPage():(s.view==='Cliente'?clientPage():staffPage());
  if(s.view==='Cliente'&&s.loc){$('location').value=s.loc.id;renderTracking();}
 }
 function renderTracking(){
@@ -151,6 +158,15 @@ async function action(act,id){
  if(act==='category'){s.category=id;render();return;}
  if(act==='plus'||act==='minus'){s.cart[id]=Math.max(0,(s.cart[id]||0)+(act==='plus'?1:-1));render();return;}
  if(act==='sound'){s.sound=true;beep();notify('Som ativado. Chamadas novas serão verificadas em tempo real e por atualização periódica.');return;}
+ if(act==='forgot'){
+   const email=String($('loginForm')?.querySelector('input[name="email"]')?.value||'').trim();
+   if(!email)throw Error('Informe seu e-mail no campo de login antes de solicitar a senha.');
+   const redirectTo=new URL(location.pathname,location.origin);redirectTo.search='?reset=1';
+   const {error:resetError}=await db.auth.resetPasswordForEmail(email,{redirectTo:redirectTo.toString()});
+   if(resetError)throw resetError;
+   notify('Se a conta existir, um e-mail de recuperação será enviado. Abra o link no mesmo endereço do aplicativo.');
+   return;
+ }
  if(act==='signup'){const form=$('loginForm');if(!form)throw Error('Abra o formulário de login');const data=new FormData(form);const email=String(data.get('email')||'').trim(),password=String(data.get('password')||'');if(!email||password.length<8)throw Error('Informe e-mail e senha de ao menos 8 caracteres.');const r=await db.auth.signUp({email,password});if(r.error)throw r.error;notify('Conta registrada. Confirme o e-mail e solicite vinculação ao administrador.');return;}
  if(act==='logout'){await db.auth.signOut();s.session=null;s.memberships=[];s.platform=false;render();return;}
  if(act==='refresh'){await staffData();render();return;}
@@ -238,6 +254,20 @@ document.addEventListener('click',async e=>{
 });
 document.addEventListener('change',async e=>{if(e.target.id==='location')s.loc=s.locations.find(x=>x.id===e.target.value)||s.loc;if(e.target.matches('[data-company-status]')){try{const r=await db.from('restaurants').update({status:e.target.value}).eq('id',e.target.dataset.companyStatus).select('id');if(r.error)throw r.error;notify('Situação atualizada com sucesso.');}catch(err){error(err);}}});
 document.addEventListener('submit',async e=>{
+ if(e.target.id==='passwordForm'){
+  e.preventDefault();
+  try{
+   const form=new FormData(e.target),password=String(form.get('password')||''),confirm=String(form.get('confirm')||'');
+   if(password.length<8||password!==confirm)throw Error('Use no mínimo 8 caracteres e confirme exatamente a mesma senha.');
+   const {data:sessionData}=await db.auth.getSession();
+   if(!sessionData.session)throw Error('Link inválido ou expirado. Solicite novamente a recuperação de senha.');
+   const result=await db.auth.updateUser({password});if(result.error)throw result.error;
+   s.recovery=false;
+   const clean=new URL(location.href);clean.searchParams.delete('reset');clean.hash='';
+   history.replaceState(null,'',clean.pathname+clean.search);
+   await sync();notify('Senha cadastrada com sucesso! Seu acesso está pronto.');
+  }catch(err){error(err);}return;
+ }
  if(e.target.id==='loginForm'){e.preventDefault();try{const f=new FormData(e.target),r=await db.auth.signInWithPassword({email:String(f.get('email')),password:String(f.get('password'))});if(r.error)throw r.error;await sync();notify('Login efetuado.');}catch(err){error(err);}return;}
  if(e.target.id==='productForm'){e.preventDefault();await saveProduct(e.target);return;}
  if(e.target.id==='superStaffForm'){e.preventDefault();try{const v=new FormData(e.target),r=await db.rpc('assign_staff',{p_restaurant:String(v.get('restaurant')),p_email:String(v.get('email')),p_name:String(v.get('name')),p_role:'restaurant_admin'});if(r.error)throw r.error;notify('Administrador autorizado.');}catch(err){error(err);}return;}
@@ -247,7 +277,7 @@ document.addEventListener('submit',async e=>{
 async function init(){
  if(!db){notify('Falha ao carregar Supabase JS. Verifique a conexão com a internet.',true);return;}
  await sync();
- db.auth.onAuthStateChange(()=>{setTimeout(sync,0);});
+ db.auth.onAuthStateChange((event)=>{if(event==='PASSWORD_RECOVERY')s.recovery=true;setTimeout(sync,0);});
  db.channel('ementa360-staff-v4').on('postgres_changes',{event:'*',schema:'public',table:'orders'},()=>{if(s.view!=='Cliente')sync()})
  .on('postgres_changes',{event:'*',schema:'public',table:'waiter_calls'},()=>{if(s.view!=='Cliente')sync()})
  .on('postgres_changes',{event:'*',schema:'public',table:'service_locations'},()=>{if(s.view!=='Cliente')sync()}).subscribe();
