@@ -98,8 +98,9 @@ async function staffData(){
  ]);
  for(let x of [o,c,l,p,items])if(x.error)throw x.error;
  const oldCalls=s.calls.map(x=>x.id);
+ const oldReady=new Set(s.orders.filter(x=>x.status==='ready').map(x=>x.id));
  s.orders=o.data;s.items=items.data;s.calls=c.data;s.locations=l.data;s.products=p.data;
- if(s.sound&&s.view==='Garçom'&&s.calls.some(x=>!oldCalls.includes(x.id)))beep();
+ if(s.sound&&s.view==='Garçom'&&(s.calls.some(x=>!oldCalls.includes(x.id))||s.orders.some(x=>x.status==='ready'&&!oldReady.has(x.id))))beep();
 }
 function staffPage(){
  if(!s.session)return loginForm();
@@ -240,7 +241,7 @@ async function init(){
  db.channel('ementa360-staff-v4').on('postgres_changes',{event:'*',schema:'public',table:'orders'},()=>{if(s.view!=='Cliente')sync()})
  .on('postgres_changes',{event:'*',schema:'public',table:'waiter_calls'},()=>{if(s.view!=='Cliente')sync()})
  .on('postgres_changes',{event:'*',schema:'public',table:'service_locations'},()=>{if(s.view!=='Cliente')sync()}).subscribe();
- setInterval(async()=>{if(s.view==='Garçom'&&s.session){try{await staffData();render();}catch(e){console.warn(e);}}},12000);
+ setInterval(async()=>{if(['Garçom','Cozinha','Restaurante'].includes(s.view)&&s.session){try{await staffData();render();}catch(e){console.warn(e);}}},12000);
  setInterval(()=>{if(s.view==='Cliente'&&s.receipt)action('track');},12000);
 }
 init();
