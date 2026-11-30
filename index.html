@@ -19,7 +19,7 @@
 const URL_DB='https://bscfydioobfchbfjhjki.supabase.co';
 const PUBLIC_KEY='sb_publishable_0GjDLJyySy7q7Xgu91KXfA_Px-xpK3H';
 const db=window.supabase?window.supabase.createClient(URL_DB,PUBLIC_KEY,{auth:{persistSession:true,autoRefreshToken:true}}):null;
-const s={view:'Cliente',restaurant:null,locations:[],categories:[],products:[],orders:[],items:[],calls:[],memberships:[],allRestaurants:[],session:null,platform:false,cart:{},loc:null,receipt:null,sound:false,selectedTab:'Produtos',payment:'pix',staffRestaurant:null};
+const s={view:'Cliente',restaurant:null,locations:[],categories:[],products:[],orders:[],items:[],calls:[],memberships:[],allRestaurants:[],session:null,platform:false,cart:{},loc:null,receipt:null,sound:false,selectedTab:'Produtos',payment:'pix',staffRestaurant:null,category:'all',sending:false};
 const $=id=>document.getElementById(id);
 const esc=t=>String(t==null?'':t).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const money=n=>Number(n||0).toLocaleString('pt-BR',{style:'currency',currency:'BRL'});
@@ -44,9 +44,11 @@ async function publicData(){
  ]);
  for(const x of [l,c,p])if(x.error)throw x.error;
  s.locations=l.data;s.categories=c.data;s.products=p.data;
+  if(!s.receipt){try{s.receipt=sessionStorage.getItem('ementa360:receipt:'+q.data.slug)||null;}catch(_){}}
  let wanted=new URLSearchParams(location.search).get('qr');
  let saved=s.locations.find(x=>x.qr_token===wanted);
- if(wanted&&!saved){const rr=await db.rpc('resolve_location',{p_qr:wanted});if(rr.error)throw rr.error;if(rr.data?.restaurant_id!==q.data.id)throw Error('O QR não pertence a este restaurante.');saved={...rr.data,qr_token:wanted};s.locations=[saved];}
+ if(wanted&&!saved){const rr=await db.rpc('resolve_location',{p_qr:wanted});if(rr.error)throw rr.error;if(rr.data?.restaurant_id!==q.data.id)throw Error('O QR não pertence a este restaurante.');saved={...rr.data,qr_token:wanted};}
+  if(wanted&&saved)s.locations=[saved];
  s.loc=saved||s.locations.find(x=>x.id===s.loc?.id)||s.locations[0]||null;
 }
 async function loginLoad(){
@@ -75,13 +77,14 @@ function productCard(p){
  '<div class="row spread"><span class="price">'+money(p.price)+'</span><div class="qty">'+btn('−','minus',p.id,'alt small')+'<b>'+n+'</b>'+btn('+','plus',p.id,'primary small')+'</div></div></div></article>';
 }
 function clientPage(){
- let products=s.products.filter(p=>p.available);
+ let products=s.products.filter(p=>p.available&&(s.category==='all'||p.category_id===s.category));
+  const categories='<div class="row" style="margin:14px 0">'+btn('Todos','category','all',s.category==='all'?'primary':'alt')+s.categories.map(c=>btn(c.name,'category',c.id,s.category===c.id?'primary':'alt')).join('')+'</div>';
  const sum=products.reduce((t,p)=>t+p.price*(s.cart[p.id]||0),0);
  const num=products.reduce((t,p)=>t+(s.cart[p.id]||0),0);
  const locationSelect=s.locations.length?'<select id="location">'+s.locations.map(l=>option(l.id,'Mesa '+String(l.number).padStart(2,'0')+' — '+l.status)).join('')+'</select>':'<p class="alert error">Leia o QR Code da mesa para fazer pedidos neste restaurante.</p>';
  return '<div class="panel"><div class="row spread"><div><h2 class="section">🍽️ Cardápio da Praia</h2><p class="muted">Escolha a mesa e faça o pedido para a cozinha.</p></div><span class="pill">'+products.length+' produtos disponíveis</span></div>'+
  '<label>Local de atendimento (QR de demonstração)</label>'+locationSelect+'<div class="row" style="margin-top:12px">'+btn('🔔 Chamar garçom','call')+btn('🧾 Pedir a conta','bill')+'</div></div>'+
- '<div class="grid">'+products.map(productCard).join('')+'</div>'+
+ categories+'<div class="grid">'+products.map(productCard).join('')+'</div>'+
  '<div class="panel" style="margin-top:15px"><h2 class="section">🛒 Carrinho</h2><div class="row spread"><strong>'+num+' produtos</strong><strong class="price">'+money(sum)+'</strong></div>'+
  '<label>Observações</label><textarea id="notes" maxlength="500" rows="2" placeholder="Sem cebola, bebida gelada..."></textarea>'+
  '<p>'+btn('Confirmar pedido de teste','order','','primary')+'</p><div id="tracking"></div></div>';
@@ -144,6 +147,8 @@ function beep(){
 }
 async function action(act,id){
  try{
+ if(['order','call','bill'].includes(act)){if(s.sending)return;s.sending=true;}
+ if(act==='category'){s.category=id;render();return;}
  if(act==='plus'||act==='minus'){s.cart[id]=Math.max(0,(s.cart[id]||0)+(act==='plus'?1:-1));render();return;}
  if(act==='sound'){s.sound=true;beep();notify('Som ativado. Chamadas novas serão verificadas em tempo real e por atualização periódica.');return;}
  if(act==='signup'){const form=$('loginForm');if(!form)throw Error('Abra o formulário de login');const data=new FormData(form);const email=String(data.get('email')||'').trim(),password=String(data.get('password')||'');if(!email||password.length<8)throw Error('Informe e-mail e senha de ao menos 8 caracteres.');const r=await db.auth.signUp({email,password});if(r.error)throw r.error;notify('Conta registrada. Confirme o e-mail e solicite vinculação ao administrador.');return;}
@@ -160,7 +165,9 @@ async function action(act,id){
   const qr=s.locations.find(x=>x.id===s.loc?.id)?.qr_token;
   if(!qr)throw Error('Mesa não selecionada');
   const res=await db.rpc('place_order',{p_qr:qr,p_items:items,p_note:$('notes')?.value||''});
-  if(res.error)throw res.error;s.cart={};s.receipt=res.data.receipt_token;render();notify('Pedido enviado à cozinha! Total confirmado: '+money(res.data.total));await action('track');return;
+  if(res.error)throw res.error;s.cart={};s.receipt=res.data.receipt_token;
+   try{sessionStorage.setItem('ementa360:receipt:'+s.restaurant.slug,s.receipt);}catch(_){}
+   render();notify('Pedido enviado à cozinha! Total confirmado: '+money(res.data.total));await action('track');return;
  }
  if(act==='track'){
   if(!s.receipt)return;
@@ -189,7 +196,7 @@ async function action(act,id){
   $('flash').innerHTML='<div class="panel"><h2>Editar produto: '+esc(p.name)+'</h2><form id="productForm" data-product="'+esc(p.id)+'"><label>Nome</label><input name="name" maxlength="100" value="'+esc(p.name)+'" required><label>Descrição</label><textarea name="description">'+esc(p.description||'')+'</textarea><label>Preço</label><input name="price" type="number" step="0.01" min="0" value="'+Number(p.price)+'" required><label>Foto do prato</label><input name="photo" type="file" accept="image/jpeg,image/png,image/webp"><p><button class="btn primary" type="submit">Salvar produto</button></p></form></div>';
   window.scrollTo({top:0,behavior:'smooth'});return;
  }
- }catch(e){error(e);}
+ }catch(e){error(e);}finally{if(['order','call','bill'].includes(act))s.sending=false;}
 }
 async function saveProduct(form){
  try{
