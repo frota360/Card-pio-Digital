@@ -1,6 +1,6 @@
 <!doctype html>
 <html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Ementa360 Beach 4.0 — Tamandaré</title><meta name="theme-color" content="#096773">
+<title>Ementa360 Beach 4.0 — Tamandaré</title><meta name="theme-color" content="#096773"><meta name="application-name" content="Ementa360 Beach"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-status-bar-style" content="default"><meta name="apple-mobile-web-app-title" content="Ementa360"><link rel="manifest" href="/manifest.webmanifest"><link rel="icon" type="image/svg+xml" href="/icons/ementa360.svg"><link rel="apple-touch-icon" href="/icons/icon-192.png">
 <style>
 :root{--sea:#087887;--deep:#073f51;--bg:#eef8f7;--ink:#123b45;--muted:#637c82;--line:#d9e9e8;--sand:#fffaf2;--accent:#0b9e91}
 *{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:15px system-ui,-apple-system,Segoe UI,Arial}button,input,select,textarea{font:inherit}button{cursor:pointer}button:disabled{opacity:.45;cursor:not-allowed} .shell{max-width:1150px;margin:0 auto;padding:16px}
@@ -419,4 +419,11 @@ async function init(){
 }
 init();
 })();
+</script><script>
+if ('serviceWorker' in navigator) {
+  window.addEventListener('load', () => {
+    navigator.serviceWorker.register('/sw.js', { scope: '/' })
+      .catch(err => console.warn('Instalação PWA: service worker indisponível', err));
+  });
+}
 </script></body></html>
