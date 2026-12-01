@@ -13,6 +13,7 @@
 </style></head><body><div class="shell"><header class="hero"><div class="row spread"><span class="brand">🌊 EMENTA360 BEACH</span><span class="tag">VERSÃO 4.0 · HOMOLOGAÇÃO</span></div><h1 id="restaurant-title">Empresa Teste Ementa360</h1><p>Cardápio tropical · Praia de Tamandaré · Pernambuco</p><div class="tag">Supabase integrado · Nenhum pagamento real</div></header>
 <nav class="nav" id="nav" aria-label="Navegação principal"></nav><div id="flash"></div><main id="app"></main><footer class="footer">Ementa360 Beach 4.0 · A Empresa Teste é fictícia · Não processa pagamentos reais<br><a href="legacy-v3.4.html">Abrir versão local anterior 3.4</a></footer></div>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.49.10/dist/umd/supabase.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
 <script>
 (function(){
 'use strict';
@@ -23,6 +24,18 @@ const s={view:'Cliente',restaurant:null,locations:[],categories:[],products:[],o
 const $=id=>document.getElementById(id);
 const esc=t=>String(t==null?'':t).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const money=n=>Number(n||0).toLocaleString('pt-BR',{style:'currency',currency:'BRL'});
+function tablePublicUrl(table){
+ if(!s.restaurant?.slug||!table?.qr_token)throw Error('Esta mesa não possui QR Code válido.');
+ const url=new URL(location.pathname,location.origin);
+ url.searchParams.set('r',s.restaurant.slug);
+ url.searchParams.set('qr',table.qr_token);
+ return url.toString();
+}
+async function copyText(value){
+ if(navigator.clipboard?.writeText){try{await navigator.clipboard.writeText(value);return;}catch(_){}}
+ const el=document.createElement('textarea');el.value=value;el.style.position='fixed';el.style.opacity='0';document.body.appendChild(el);el.select();
+ const ok=document.execCommand('copy');el.remove();if(!ok)throw Error('Não foi possível copiar automaticamente. Copie o link exibido na tela.');
+}
 const notify=(msg,bad)=>{ $('flash').innerHTML='<div class="alert '+(bad?'error':'')+'">'+esc(msg)+'</div>'; if(bad)console.warn(msg); };
 const error=e=>notify(e.message||String(e),true);
 const btn=(text,action,id='',klass='alt')=>'<button type="button" class="btn '+klass+'" data-action="'+esc(action)+'" data-id="'+esc(id)+'">'+esc(text)+'</button>';
@@ -128,7 +141,7 @@ function staffPage(){
  const occupied=s.locations.filter(x=>x.status!=='free').length;
  content='<div class="grid"><div class="stat"><span>Mesas ocupadas</span><strong>'+occupied+'/10</strong></div><div class="stat"><span>Pedidos abertos</span><strong>'+s.orders.length+'</strong></div><div class="stat"><span>Contas solicitadas</span><strong>'+s.locations.filter(x=>x.status==='awaiting_payment').length+'</strong></div></div>';
  content+='<div class="panel"><h2 class="section">🪑 Mesas e caixa</h2><div class="tablegrid">'+s.locations.map(l=>'<button class="tablebtn '+(l.status==='free'?'':'chosen')+'" data-action="selecttable" data-id="'+esc(l.id)+'">Mesa '+l.number+'<small>'+esc(l.status)+'</small></button>').join('')+'</div><div id="table-details"></div></div>';
- if(validRole(['restaurant_admin','manager']))content+='<div class="panel"><h2 class="section">🔗 Links QR das mesas (válidos depois da publicação)</h2><p class="muted">Os links contêm credenciais de mesa. Não compartilhe a lista completa; imprima somente o código da mesa correspondente.</p>'+s.locations.map(l=>'<div class="order"><strong>Mesa '+l.number+'</strong> '+btn('Copiar link QR','copyqr',l.id)+'</div>').join('')+'</div>';
+ if(validRole(['restaurant_admin','manager']))content+='<div class="panel"><h2 class="section">🔗 Links e QR Codes das mesas</h2><p class="muted">Cada QR abre o cardápio desta empresa e identifica uma única mesa. O site deve estar público para clientes acessarem sem login no Netlify.</p>'+s.locations.map(l=>'<div class="order"><strong>Mesa '+l.number+'</strong> '+btn('Copiar link','copyqr',l.id)+' '+btn('Ver QR Code','showqr',l.id)+'</div>').join('')+'<div id="qr-preview"></div></div>';
  if(validRole(['restaurant_admin']))content+='<div class="panel"><h2 class="section">👥 Equipe e logins</h2><p class="muted">O funcionário precisa criar a conta e confirmar o e-mail antes de ser vinculado aqui.</p><form id="staffForm"><label>E-mail</label><input type="email" name="email" required><label>Nome</label><input name="name" required><label>Função</label><select name="role">'+option('waiter','Garçom')+option('kitchen','Cozinha')+option('cashier','Caixa')+option('manager','Gestor')+option('restaurant_admin','Administrador')+'</select><p><button class="btn primary" type="submit">Vincular funcionário</button></p></form></div>';
  if(validRole(['restaurant_admin','manager']))content+='<div class="panel"><h2 class="section">📷 Produtos e fotos</h2><p class="muted">Cadastre ou edite produtos e fotografias (JPG, PNG, WEBP até 5 MB).</p>' +btn('Novo produto','newproduct','','primary')+s.products.map(p=>'<div class="order"><div class="row spread"><b>'+esc(p.name)+'</b><span>'+money(p.price)+'</span>'+btn('Editar','edit',p.id)+'</div></div>').join('')+'</div>';
  }
@@ -216,7 +229,18 @@ async function action(act,id){
  if(act==='pay'){
   const r=await db.rpc('staff_action',{p_action:'confirm_payment',p_id:id,p_method:$('method').value});if(r.error)throw r.error;await staffData();render();notify('Pagamento de teste registrado: '+money(r.data.amount)+'. Mesa liberada.');return;
  }
- if(act==='copyqr'){const l=s.locations.find(x=>x.id===id);if(!l)throw Error('Mesa inválida');const url=new URL(location.href);url.search='?qr='+encodeURIComponent(l.qr_token);if(location.protocol==='file:')throw Error('Link QR público disponível somente após hospedagem HTTPS.');await navigator.clipboard.writeText(url.toString());notify('Link da Mesa '+l.number+' copiado.');return;}
+ if(act==='copyqr'||act==='showqr'){
+   if(!s.session||!validRole(['restaurant_admin','manager']))throw Error('Apenas a administração do restaurante pode acessar os QR Codes.');
+   const l=s.locations.find(x=>x.id===id);if(!l)throw Error('Mesa inválida');
+   if(location.protocol!=='https:')throw Error('Abra a versão publicada em HTTPS para utilizar os links.');
+   const link=tablePublicUrl(l);
+   if(act==='copyqr'){await copyText(link);notify('Link da Mesa '+l.number+' copiado.');return;}
+   const preview=$('qr-preview');if(!preview)throw Error('Abra o painel Restaurante para visualizar o QR Code.');
+   preview.innerHTML='<hr><h3>QR Code — Mesa '+Number(l.number)+'</h3><div id="qr-image" style="display:inline-block;background:#fff;padding:14px;border-radius:10px"></div><p><a target="_blank" rel="noopener noreferrer" href="'+esc(link)+'">Abrir link da mesa em nova aba</a></p><p class="tiny muted">Se o Netlify exigir acesso privado, clientes não conseguirão abrir este link até liberar o site para visitantes.</p>';
+   if(typeof window.QRCode!=='function')throw Error('Biblioteca de QR indisponível. Verifique a conexão e use Copiar link.');
+   new window.QRCode($('qr-image'),{text:link,width:230,height:230,correctLevel:window.QRCode.CorrectLevel.M});
+   preview.scrollIntoView({behavior:'smooth',block:'nearest'});return;
+ }
  if(act==='newproduct'){if(!validRole(['restaurant_admin','manager']))throw Error('Sem permissão');$('flash').innerHTML='<div class="panel"><h2>Novo produto</h2><form id="productForm" data-product="new"><label>Nome</label><input name="name" required><label>Descrição</label><textarea name="description"></textarea><label>Categoria</label><select name="category">'+s.categories.map(c=>option(c.id,c.name)).join('')+'</select><label>Preço</label><input name="price" type="number" step="0.01" min="0" required><label>Foto</label><input type="file" name="photo" accept="image/jpeg,image/png,image/webp"><p><button type="submit" class="btn primary">Cadastrar</button></p></form></div>';window.scrollTo({top:0,behavior:'smooth'});return;}
  if(act==='edit'){
   const p=s.products.find(p=>p.id===id);if(!p)return;
