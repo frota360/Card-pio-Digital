@@ -29,7 +29,7 @@ const btn=(text,action,id='',klass='alt')=>'<button type="button" class="btn '+k
 const option=(val,label)=>'<option value="'+esc(val)+'">'+esc(label)+'</option>';
 const statusMap={received:'Recebido',preparing:'Em preparo',ready:'Pronto',out_for_delivery:'Saiu para entrega',delivered:'Entregue',canceled:'Cancelado'};
 function nav(){
- $('nav').innerHTML=['Cliente','Garçom','Cozinha','Restaurante','Superadmin'].map(v=>'<button class="'+(s.view===v?'on':'')+'" data-view="'+v+'">'+v+'</button>').join('')+(s.session?'<button type="button" data-action="setpassword" class="btn alt">🔑 Definir minha senha</button>':'');
+ $('nav').innerHTML=['Cliente','Garçom','Cozinha','Restaurante','Superadmin'].map(v=>'<button class="'+(s.view===v?'on':'')+'" data-view="'+v+'">'+v+'</button>').join('')+(s.session?'<button type="button" data-action="setpassword" class="btn alt">🔑 Alterar minha senha</button>':'');
 }
 function header(){ $('restaurant-title').textContent=s.restaurant?s.restaurant.name:'Ementa360 Beach'; }
 async function publicData(){
@@ -67,13 +67,13 @@ function loginForm(){
  '<p class="tiny muted">O administrador da plataforma precisa vincular a conta à Empresa Teste no banco antes de liberar o painel.</p></div>';
 }
 function recoveryPage(){
- return '<div class="panel"><h2 class="section">🔐 Definir minha senha</h2><p class="muted">Você acessou um link de convite ou recuperação. Escolha uma senha nova para o seu acesso à Ementa360 Beach.</p>'+
+ return '<div class="panel"><h2 class="section">🔐 Alterar minha senha</h2><p class="muted">Defina uma nova senha para seu acesso. Esta operação utiliza sua sessão autenticada e não envia e-mails.</p>'+
  '<form id="passwordForm"><label>Nova senha</label><input name="password" type="password" minlength="8" autocomplete="new-password" required>'+
  '<label>Confirmar nova senha</label><input name="confirm" type="password" minlength="8" autocomplete="new-password" required>'+
- '<p><button class="btn primary" type="submit">Salvar minha senha</button></p></form></div>';
+ '<p><button class="btn primary" type="submit">Salvar minha senha</button> '+btn('Cancelar','cancelpassword')+'</p></form></div>';
 }
 function controls(){
- return '<div class="row spread"><span class="pill">👤 '+esc(s.session?.user?.email||'Usuário')+'</span>'+btn('Sair','logout')+'</div>';
+ return '<div class="row spread"><span class="pill">👤 '+esc(s.session?.user?.email||'Usuário')+'</span><span>'+btn('🔑 Alterar minha senha','setpassword')+' '+btn('Sair','logout')+'</span></div>';
 }
 function productCard(p){
  const image=esc(p.photo_url||'https://images.unsplash.com/photo-1559847844-5315695dadae?w=550&q=75');
@@ -159,9 +159,15 @@ async function action(act,id){
  if(act==='plus'||act==='minus'){s.cart[id]=Math.max(0,(s.cart[id]||0)+(act==='plus'?1:-1));render();return;}
  if(act==='sound'){s.sound=true;beep();notify('Som ativado. Chamadas novas serão verificadas em tempo real e por atualização periódica.');return;}
  if(act==='setpassword'){
-   const {data}=await db.auth.getSession();
-   if(!data?.session)throw Error('Sua sessão expirou. Solicite um novo link de recuperação.');
+   const {data:sessionData,error:sessionError}=await db.auth.getSession();
+   if(sessionError||!sessionData?.session)throw Error('Você precisa estar autenticado para alterar a senha.');
+   const {data:userData,error:userError}=await db.auth.getUser();
+   if(userError||!userData?.user||userData.user.id!==sessionData.session.user.id)throw Error('Sessão inválida. Entre novamente para alterar a senha.');
+   s.session=sessionData.session;
    s.recovery=true;render();return;
+ }
+ if(act==='cancelpassword'){
+   s.recovery=false;render();return;
  }
  if(act==='forgot'){
    const email=String($('loginForm')?.querySelector('input[name="email"]')?.value||'').trim();
@@ -264,13 +270,15 @@ document.addEventListener('submit',async e=>{
   try{
    const form=new FormData(e.target),password=String(form.get('password')||''),confirm=String(form.get('confirm')||'');
    if(password.length<8||password!==confirm)throw Error('Use no mínimo 8 caracteres e confirme exatamente a mesma senha.');
-   const {data:sessionData}=await db.auth.getSession();
-   if(!sessionData.session)throw Error('Link inválido ou expirado. Solicite novamente a recuperação de senha.');
+   const {data:sessionData,error:sessionError}=await db.auth.getSession();
+   if(sessionError||!sessionData?.session)throw Error('Sessão expirada. Entre novamente para alterar sua senha.');
+   const {data:userData,error:userError}=await db.auth.getUser();
+   if(userError||!userData?.user||userData.user.id!==sessionData.session.user.id)throw Error('Sessão inválida. Entre novamente para alterar a senha.');
    const result=await db.auth.updateUser({password});if(result.error)throw result.error;
    s.recovery=false;
    const clean=new URL(location.href);clean.searchParams.delete('reset');clean.hash='';
    history.replaceState(null,'',clean.pathname+clean.search);
-   await sync();notify('Senha cadastrada com sucesso! Seu acesso está pronto.');
+   await sync();notify('Sua senha foi alterada com sucesso!');
   }catch(err){error(err);}return;
  }
  if(e.target.id==='loginForm'){e.preventDefault();try{const f=new FormData(e.target),r=await db.auth.signInWithPassword({email:String(f.get('email')),password:String(f.get('password'))});if(r.error)throw r.error;await sync();notify('Login efetuado.');}catch(err){error(err);}return;}
