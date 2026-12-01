@@ -20,7 +20,9 @@
 const URL_DB='https://bscfydioobfchbfjhjki.supabase.co';
 const PUBLIC_KEY='sb_publishable_0GjDLJyySy7q7Xgu91KXfA_Px-xpK3H';
 const db=window.supabase?window.supabase.createClient(URL_DB,PUBLIC_KEY,{auth:{persistSession:true,autoRefreshToken:true}}):null;
-const s={view:'Cliente',restaurant:null,locations:[],categories:[],products:[],orders:[],items:[],calls:[],memberships:[],allRestaurants:[],session:null,platform:false,cart:{},loc:null,receipt:null,sound:false,selectedTab:'Produtos',payment:'pix',staffRestaurant:null,category:'all',sending:false,recovery:new URLSearchParams(location.search).has('reset')||location.hash.includes('type=recovery')||location.hash.includes('type=invite')};
+const params=new URLSearchParams(location.search);
+const staffPortal=params.get('equipe')==='1';
+const s={view:staffPortal?'Restaurante':'Cliente',restaurant:null,locations:[],categories:[],products:[],orders:[],items:[],calls:[],memberships:[],allRestaurants:[],session:null,platform:false,cart:{},loc:null,receipt:null,sound:false,selectedTab:'Produtos',payment:'pix',staffRestaurant:null,category:'all',sending:false,recovery:new URLSearchParams(location.search).has('reset')||location.hash.includes('type=recovery')||location.hash.includes('type=invite')};
 const $=id=>document.getElementById(id);
 const esc=t=>String(t==null?'':t).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const money=n=>Number(n||0).toLocaleString('pt-BR',{style:'currency',currency:'BRL'});
@@ -42,7 +44,9 @@ const btn=(text,action,id='',klass='alt')=>'<button type="button" class="btn '+k
 const option=(val,label)=>'<option value="'+esc(val)+'">'+esc(label)+'</option>';
 const statusMap={received:'Recebido',preparing:'Em preparo',ready:'Pronto',out_for_delivery:'Saiu para entrega',delivered:'Entregue',canceled:'Cancelado'};
 function nav(){
- $('nav').innerHTML=['Cliente','Garçom','Cozinha','Restaurante','Superadmin'].map(v=>'<button class="'+(s.view===v?'on':'')+'" data-view="'+v+'">'+v+'</button>').join('')+(s.session?'<button type="button" data-action="setpassword" class="btn alt">🔑 Alterar minha senha</button>':'');
+ if(!staffPortal){$('nav').hidden=true;$('nav').innerHTML='';return;}
+ $('nav').hidden=false;
+ $('nav').innerHTML=['Garçom','Cozinha','Restaurante','Superadmin'].map(v=>'<button class="'+(s.view===v?'on':'')+'" data-view="'+v+'">'+v+'</button>').join('')+(s.session?'<button type="button" data-action="setpassword" class="btn alt">🔑 Alterar minha senha</button>':'');
 }
 function header(){ $('restaurant-title').textContent=s.restaurant?s.restaurant.name:'Ementa360 Beach'; }
 async function publicData(){
@@ -155,7 +159,8 @@ function superPage(){
  .map(x=>'<div class="stat"><span>'+x[0]+'</span><strong>'+x[1]+'</strong></div>').join('')+'</div><hr>'+companies.map(x=>'<div class="order"><strong>'+esc(x.name)+'</strong><p class="muted">'+esc(x.beach||'')+' · '+esc(x.status)+(x.is_demo?' · TESTE':'')+ '</p>'+(x.is_demo?'':'<label>Mensalidade / acesso</label><select data-company-status="'+esc(x.id)+'">'+['trial','active','past_due','suspended'].map(st=>'<option value="'+st+'" '+(st===x.status?'selected':'')+'>'+({trial:'Pendente',active:'Em dia',past_due:'Inadimplente',suspended:'Suspenso'}[st])+'</option>').join('')+'</select>')+'</div>').join('')+'<hr><h3>Autorizar administrador de restaurante</h3><p class="muted">A pessoa precisa criar sua conta Auth antes do vínculo.</p><form id="superStaffForm"><label>Restaurante</label><select name="restaurant">'+companies.map(c=>option(c.id,c.name)).join('')+'</select><label>E-mail cadastrado</label><input name="email" type="email" required><label>Nome</label><input name="name" required><p><button type="submit" class="btn primary">Autorizar</button></p></form><hr><h3>Cadastrar restaurante</h3><form id="restaurantForm"><label>Nome</label><input name="name" required><label>Identificador no link (sem acentos)</label><input name="slug" pattern="[a-z0-9-]{3,60}" required><label>Praia</label><input name="beach" value="Praia de Tamandaré"><p><button class="btn primary" type="submit">Criar estabelecimento</button></p></form></div>';
 }
 function render(){
- nav();header();$('app').innerHTML=s.recovery?recoveryPage():(s.view==='Cliente'?clientPage():staffPage());
+ if(!staffPortal){s.view='Cliente';s.recovery=false;}
+ nav();header();$('app').innerHTML=staffPortal&&s.recovery?recoveryPage():(staffPortal?staffPage():clientPage());
  if(s.view==='Cliente'&&s.loc){$('location').value=s.loc.id;renderTracking();}
 }
 function renderTracking(){
@@ -172,6 +177,7 @@ async function action(act,id){
  if(act==='plus'||act==='minus'){s.cart[id]=Math.max(0,(s.cart[id]||0)+(act==='plus'?1:-1));render();return;}
  if(act==='sound'){s.sound=true;beep();notify('Som ativado. Chamadas novas serão verificadas em tempo real e por atualização periódica.');return;}
  if(act==='setpassword'){
+   if(!staffPortal)throw Error('Abra o acesso da equipe para alterar a senha.');
    const {data:sessionData,error:sessionError}=await db.auth.getSession();
    if(sessionError||!sessionData?.session)throw Error('Você precisa estar autenticado para alterar a senha.');
    const {data:userData,error:userError}=await db.auth.getUser();
@@ -185,7 +191,7 @@ async function action(act,id){
  if(act==='forgot'){
    const email=String($('loginForm')?.querySelector('input[name="email"]')?.value||'').trim();
    if(!email)throw Error('Informe seu e-mail no campo de login antes de solicitar a senha.');
-   const redirectTo=new URL(location.pathname,location.origin);redirectTo.search='?reset=1';
+   const redirectTo=new URL(location.pathname,location.origin);redirectTo.search='?equipe=1&reset=1';
    const {error:resetError}=await db.auth.resetPasswordForEmail(email,{redirectTo:redirectTo.toString()});
    if(resetError)throw resetError;
    notify('Se a conta existir, um e-mail de recuperação será enviado. Abra o link no mesmo endereço do aplicativo.');
@@ -284,7 +290,7 @@ async function sync(){
  }catch(e){error(e);}
 }
 document.addEventListener('click',async e=>{
- const v=e.target.closest('[data-view]');if(v){s.view=v.dataset.view;await sync();return;}
+ const v=e.target.closest('[data-view]');if(v){if(!staffPortal)return;s.view=v.dataset.view;await sync();return;}
  const b=e.target.closest('[data-action]');if(b){await action(b.dataset.action,b.dataset.id);return;}
 });
 document.addEventListener('change',async e=>{if(e.target.id==='location')s.loc=s.locations.find(x=>x.id===e.target.value)||s.loc;if(e.target.matches('[data-company-status]')){try{const r=await db.from('restaurants').update({status:e.target.value}).eq('id',e.target.dataset.companyStatus).select('id');if(r.error)throw r.error;notify('Situação atualizada com sucesso.');}catch(err){error(err);}}});
@@ -313,6 +319,11 @@ document.addEventListener('submit',async e=>{
 });
 async function init(){
  if(!db){notify('Falha ao carregar Supabase JS. Verifique a conexão com a internet.',true);return;}
+ if(!staffPortal){
+   // A URL publica e os QR Codes nao exibem menus de funcionarios.
+   const oldLink=document.querySelector('.footer a[href="legacy-v3.4.html"]');
+   if(oldLink){oldLink.remove();} 
+ }
  db.auth.onAuthStateChange((event)=>{
    if(event==='PASSWORD_RECOVERY')s.recovery=true;
    // O fluxo de recuperação pode autenticar a sessão antes de abrir a tela.
