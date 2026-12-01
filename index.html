@@ -51,7 +51,8 @@ function permittedViews(){
  if(manager)views.push('Cliente');
  if(manager||validRole(['waiter']))views.push('Garçom');
  if(manager||validRole(['kitchen']))views.push('Cozinha');
- if(manager||validRole(['cashier']))views.push('Restaurante');
+ if(manager||validRole(['cashier']))views.push('Caixa');
+ if(manager)views.push('Restaurante');
  if(s.platform)views.push('Superadmin');
  return views;
 }
@@ -144,7 +145,7 @@ async function staffData(){
 function staffPage(){
  if(s.recovery)return recoveryPage();
  if(!s.session)return loginForm();
- const roles={Garçom:['waiter','restaurant_admin','manager'],Cozinha:['kitchen','restaurant_admin','manager'],Restaurante:['restaurant_admin','manager','cashier']};
+ const roles={Garçom:['waiter','restaurant_admin','manager'],Cozinha:['kitchen','restaurant_admin','manager'],Caixa:['cashier','restaurant_admin','manager'],Restaurante:['restaurant_admin','manager']};
  if(s.view==='Superadmin')return superPage();
  if(!validRole(roles[s.view]))return controls()+'<div class="panel"><h2>Perfil sem acesso</h2><p>A tua conta ainda não foi vinculada a esta empresa com a função <b>'+esc(s.view)+'</b>.</p></div>';
  let content='';
@@ -154,10 +155,15 @@ function staffPage(){
  content+='<div class="panel"><h2 class="section">Pedidos para entrega</h2>'+s.orders.filter(o=>['ready','out_for_delivery'].includes(o.status)).map(o=>'<div class="order"><strong>'+esc(locName(o.location_id))+'</strong> · '+esc(statusMap[o.status])+'<p>'+money(o.total)+'</p>'+btn(o.status==='ready'?'Sair para entrega':'Confirmar entrega',o.status==='ready'?'dispatch':'delivered',o.id,'primary')+'</div>').join('')+'</div>';
  }else if(s.view==='Cozinha'){
  content='<div class="panel"><h2 class="section">👨‍🍳 Cozinha e bar</h2><p class="muted">Marque cada item como pronto. O pedido só chama o garçom quando todos os itens estiverem prontos.</p>'+s.orders.filter(o=>['received','preparing'].includes(o.status)).map(o=>'<div class="order"><div class="row spread"><strong>'+esc(locName(o.location_id))+'</strong><span class="pill">'+esc(statusMap[o.status])+'</span></div><p class="muted">'+esc(o.customer_note||'Sem observações')+'</p>'+s.items.filter(x=>x.order_id===o.id).map(i=>'<div class="row spread" style="border-top:1px solid var(--line);padding:9px 0"><div><b>'+i.quantity+'× '+esc(i.product_name)+'</b><br><small class="muted">'+(i.station==='bar'?'🥤 Bar':'🍳 Cozinha')+' · '+esc(statusMap[i.status])+'</small></div>'+(i.status==='ready'?'✅':btn(i.status==='received'?'Preparar':'Marcar pronto',i.status==='received'?'item_prepare':'item_ready',i.id,'primary small'))+'</div>').join('')+'</div>').join('')+'</div>';
- }else{
+ }else if(s.view==='Caixa'){
  const occupied=s.locations.filter(x=>x.status!=='free').length;
- content='<div class="grid"><div class="stat"><span>Mesas ocupadas</span><strong>'+occupied+'/10</strong></div><div class="stat"><span>Pedidos abertos</span><strong>'+s.orders.length+'</strong></div><div class="stat"><span>Contas solicitadas</span><strong>'+s.locations.filter(x=>x.status==='awaiting_payment').length+'</strong></div></div>';
+ const pending=s.locations.filter(x=>x.status==='awaiting_payment');
+ content='<div class="panel"><h2 class="section">💳 Caixa e recebimentos</h2><p class="muted">Selecione uma mesa para consultar o consumo e receber uma conta encaminhada pelo garçom. Pagamentos são demonstrativos nesta versão.</p></div>';
+ content+='<div class="grid"><div class="stat"><span>Mesas ocupadas</span><strong>'+occupied+'/'+s.locations.length+'</strong></div><div class="stat"><span>Pedidos abertos</span><strong>'+s.orders.length+'</strong></div><div class="stat"><span>Contas solicitadas</span><strong>'+pending.length+'</strong></div></div>';
+ content+='<div class="panel"><h2 class="section">🧾 Contas aguardando recebimento</h2>'+(pending.length?pending.map(l=>'<div class="order"><div class="row spread"><strong>Mesa '+l.number+'</strong>'+btn('Abrir conta','selecttable',l.id,'primary')+'</div></div>').join(''):'<p class="muted">Nenhuma conta aguardando pagamento.</p>')+'</div>';
  content+='<div class="panel"><h2 class="section">🪑 Mesas e caixa</h2><div class="tablegrid">'+s.locations.map(l=>'<button class="tablebtn '+(l.status==='free'?'':'chosen')+'" data-action="selecttable" data-id="'+esc(l.id)+'">Mesa '+l.number+'<small>'+esc(l.status)+'</small></button>').join('')+'</div><div id="table-details"></div></div>';
+ }else{
+ content='<div class="panel"><h2 class="section">🏪 Gestão do restaurante</h2><p class="muted">Gerencie equipe, produtos e QR Codes. Para consultar ou receber contas, utilize a aba Caixa.</p></div>';
  if(validRole(['restaurant_admin','manager']))content+='<div class="panel"><h2 class="section">🔗 Links e QR Codes das mesas</h2><p class="muted">Cada QR abre o cardápio desta empresa e identifica uma única mesa. O site deve estar público para clientes acessarem sem login no Netlify.</p>'+s.locations.map(l=>'<div class="order"><strong>Mesa '+l.number+'</strong> '+btn('Copiar link','copyqr',l.id)+' '+btn('Ver QR Code','showqr',l.id)+'</div>').join('')+'<div id="qr-preview"></div></div>';
  if(validRole(['restaurant_admin'])||s.platform)content+='<div class="panel"><h2 class="section">👥 Equipe e logins</h2><p class="muted">Cadastre funcionários diretamente com e-mail e senha inicial. Se a conta já existir, escolha vincular sem modificar sua senha.</p><form id="staffForm"><label>E-mail</label><input type="email" name="email" autocomplete="off" required><label>Nome</label><input name="name" maxlength="80" required><label>Função</label><select name="role">'+option('waiter','Garçom')+option('kitchen','Cozinha')+option('cashier','Caixa')+option('manager','Gestor')+option('restaurant_admin','Administrador')+'</select><label>Senha inicial</label><input type="password" name="password" minlength="10" maxlength="128" autocomplete="new-password" required><label>Confirmar senha</label><input type="password" name="confirm_password" minlength="10" maxlength="128" autocomplete="new-password" required><p>'+btn('Mostrar senhas','toggleStaffPassword')+'</p><p class="tiny muted">Mínimo de 10 caracteres. A senha é enviada somente ao Supabase Auth e não será gravada no cardápio.</p><p><button class="btn primary" type="submit">Cadastrar funcionário e acesso</button></p></form><hr><h3>Vincular conta já existente</h3><p class="tiny muted">Use apenas se o funcionário já possuir conta confirmada no Supabase. A senha atual dele não será alterada.</p><form id="existingStaffForm"><label>E-mail existente</label><input type="email" name="email" autocomplete="off" required><label>Nome</label><input name="name" maxlength="80" required><label>Função</label><select name="role">'+option('waiter','Garçom')+option('kitchen','Cozinha')+option('cashier','Caixa')+option('manager','Gestor')+option('restaurant_admin','Administrador')+'</select><p><button class="btn alt" type="submit">Vincular conta existente</button></p></form></div>';
  if(validRole(['restaurant_admin','manager']))content+='<div class="panel"><h2 class="section">📷 Produtos e fotos</h2><p class="muted">Cadastre ou edite produtos e fotografias (JPG, PNG, WEBP até 5 MB).</p>' +btn('Novo produto','newproduct','','primary')+s.products.map(p=>'<div class="order"><div class="row spread"><b>'+esc(p.name)+'</b><span>'+money(p.price)+'</span>'+btn('Editar','edit',p.id)+'</div></div>').join('')+'</div>';
@@ -258,6 +264,7 @@ async function action(act,id){
   const r=await db.rpc('staff_action',{p_action:act,p_id:id});if(r.error)throw r.error;await staffData();render();notify('Ação concluída.');return;
  }
  if(act==='selecttable'){
+  if(!staffPortal||!s.session||s.view!=='Caixa'||!validRole(['cashier','restaurant_admin','manager']))throw Error('Abra a aba Caixa com um perfil autorizado.');
   const l=s.locations.find(x=>x.id===id),d=$('table-details');if(!l||!d)return;
   const sum=s.orders.filter(o=>o.location_id===id).reduce((t,o)=>t+Number(o.total),0);
   d.innerHTML='<hr><strong>Mesa '+l.number+'</strong><p>Status: '+esc(l.status)+' | Consumo aberto: '+money(sum)+'</p>'+
@@ -265,6 +272,8 @@ async function action(act,id){
   return;
  }
  if(act==='pay'){
+  if(!staffPortal||!s.session||s.view!=='Caixa'||!validRole(['cashier','restaurant_admin','manager']))throw Error('Recebimentos estão disponíveis apenas na aba Caixa.');
+  if(!$('method'))throw Error('Selecione uma conta encaminhada ao caixa.');
   const r=await db.rpc('staff_action',{p_action:'confirm_payment',p_id:id,p_method:$('method').value});if(r.error)throw r.error;await staffData();render();notify('Pagamento de teste registrado: '+money(r.data.amount)+'. Mesa liberada.');return;
  }
  if(act==='copyqr'||act==='showqr'){
@@ -316,6 +325,7 @@ async function sync(){
   if(s.view==='Cliente'){await publicData();}
   else{
    if(!s.restaurant)await publicData();
+   if(s.session&&!permittedViews().includes(s.view)){const allowed=permittedViews();if(allowed.length)s.view=allowed[0];}
    if(s.session&&s.view==='Superadmin'&&s.platform){const r=await db.from('restaurants').select('id,name,beach,status,is_demo');if(!r.error)s.allRestaurants=r.data;}
    if(s.session)await staffData();
   }
@@ -414,7 +424,7 @@ async function init(){
  db.channel('ementa360-staff-v4').on('postgres_changes',{event:'*',schema:'public',table:'orders'},()=>{if(s.view!=='Cliente')sync()})
  .on('postgres_changes',{event:'*',schema:'public',table:'waiter_calls'},()=>{if(s.view!=='Cliente')sync()})
  .on('postgres_changes',{event:'*',schema:'public',table:'service_locations'},()=>{if(s.view!=='Cliente')sync()}).subscribe();
- setInterval(async()=>{if(staffPortal&&['Garçom','Cozinha','Restaurante'].includes(s.view)&&s.session){try{await staffData();if(!activeDraft())render();}catch(e){console.warn(e);}}},12000);
+ setInterval(async()=>{if(staffPortal&&['Garçom','Cozinha','Caixa','Restaurante'].includes(s.view)&&s.session){try{await staffData();if(!activeDraft())render();}catch(e){console.warn(e);}}},12000);
  setInterval(()=>{if(s.view==='Cliente'&&s.receipt)action('track');},12000);
 }
 init();
