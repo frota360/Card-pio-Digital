@@ -22,7 +22,7 @@ const PUBLIC_KEY='sb_publishable_0GjDLJyySy7q7Xgu91KXfA_Px-xpK3H';
 const db=window.supabase?window.supabase.createClient(URL_DB,PUBLIC_KEY,{auth:{persistSession:true,autoRefreshToken:true}}):null;
 const params=new URLSearchParams(location.search);
 const staffPortal=params.get('equipe')==='1';
-const s={view:staffPortal?'Restaurante':'Cliente',restaurant:null,locations:[],categories:[],products:[],orders:[],items:[],calls:[],memberships:[],allRestaurants:[],session:null,platform:false,cart:{},flavorSelections:{},orderNote:'',cashReport:null,reportShiftId:null,lastReceipt:null,thermalWidth:'80',loc:null,receipt:null,sound:false,selectedTab:'Produtos',payment:'pix',staffRestaurant:null,category:'all',sending:false,recovery:new URLSearchParams(location.search).has('reset')||location.hash.includes('type=recovery')||location.hash.includes('type=invite')};
+const s={view:staffPortal?'Restaurante':'Cliente',restaurant:null,locations:[],categories:[],products:[],orders:[],items:[],calls:[],memberships:[],allRestaurants:[],session:null,platform:false,cart:{},flavorSelections:{},orderNote:'',cashReport:null,cashCurrentShift:null,reportShiftId:null,lastReceipt:null,thermalWidth:'80',loc:null,receipt:null,sound:false,selectedTab:'Produtos',payment:'pix',staffRestaurant:null,category:'all',sending:false,recovery:new URLSearchParams(location.search).has('reset')||location.hash.includes('type=recovery')||location.hash.includes('type=invite')};
 const $=id=>document.getElementById(id);
 const esc=t=>String(t==null?'':t).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const money=n=>Number(n||0).toLocaleString('pt-BR',{style:'currency',currency:'BRL'});
@@ -160,8 +160,7 @@ function cashShiftReportPage(){
  let content='<div class="panel"><h2 class="section">📊 Relatórios e fechamento de caixa</h2><p class="muted">Entradas confirmadas, saídas de dinheiro e conferência por turno. Valores demonstrativos, sem pagamento real.</p>'+
  '<label>Turno para consultar</label><select id="report-shift"><option value="">Turno atual ou mais recente</option>'+shifts.map(x=>'<option value="'+esc(x.id)+'" '+(s.reportShiftId===x.id?'selected':'')+'>'+esc(cashDate(x.opened_at))+' · '+(x.status==='open'?'Aberto':'Fechado')+'</option>').join('')+'</select><p>'+btn('Atualizar','reportRefresh')+' '+btn('Baixar PDF','reportPdf','','primary')+' '+btn('Exportar CSV','reportCsv')+'</p></div>';
  if(!shift){
-  content+='<div class="panel"><h3>Nenhum turno registrado</h3><p>Abra um turno informando o fundo inicial para começar a conciliação.</p>'+
-  '<form id="openCashShift"><label>Fundo inicial em dinheiro (R$)</label><input name="amount" type="number" step="0.01" min="0" value="0" required><p><button class="btn primary" type="submit">Abrir turno</button></p></form></div>';
+  content+='<div class="panel"><h3>Nenhum caixa registrado</h3><p>A abertura do caixa é feita na aba <strong>Caixa</strong>, informando o dinheiro que já existe na gaveta.</p></div>';
   return controls()+content;
  }
  content+='<div class="panel"><h3>Turno '+(shift.status==='open'?'aberto':'fechado')+'</h3>'+
@@ -181,10 +180,16 @@ function cashShiftReportPage(){
  content+='<div class="panel"><h3>Registrar movimentação de dinheiro</h3><form id="cashMovementForm"><label>Tipo de movimentação</label><select name="kind">'+option('sangria','Sangria (retirada do caixa)')+option('despesa','Despesa paga em dinheiro')+option('suprimento','Suprimento (entrada de troco)')+'</select><label>Valor (R$)</label><input name="amount" type="number" step="0.01" min="0.01" required><label>Motivo / descrição</label><input name="description" maxlength="300" minlength="3" required placeholder="Ex.: compra de gelo / retirada para cofre"><p><button class="btn primary" type="submit">Registrar movimentação</button></p></form></div>';
  content+='<div class="panel"><h3>Fechamento do turno</h3><p class="muted">Conte fisicamente o dinheiro na gaveta antes de encerrar. O turno fechado não poderá ser reaberto ou editado por este painel.</p><form id="closeCashShift"><label>Valor contado em dinheiro (R$)</label><input name="amount" type="number" step="0.01" min="0" required><label>Observação do fechamento (opcional)</label><textarea name="description" rows="2" maxlength="500"></textarea><p><button type="submit" class="btn primary">Conferir e fechar turno</button></p></form></div>';
  }else{
- content+='<div class="panel"><h3>Turno encerrado</h3><p>Este turno está fechado. Para iniciar outro expediente, abra um novo turno.</p>'+
- '<form id="openCashShift"><label>Fundo inicial do novo turno (R$)</label><input name="amount" type="number" step="0.01" min="0" value="0" required><p><button type="submit" class="btn primary">Abrir novo turno</button></p></form></div>';
+ content+='<div class="panel"><h3>Turno encerrado</h3><p>Este turno está fechado. Para iniciar outro expediente, abra a aba <strong>Caixa</strong> e utilize <strong>Abrir Caixa</strong>, informando o dinheiro disponível na gaveta.</p></div>';
  }
  return controls()+content;
+}
+async function loadCurrentCashShift(){
+ if(!s.restaurant||!s.session)return;
+ if(!validRole(['cashier','manager','restaurant_admin'])&&!s.platform)throw Error('Sem acesso ao caixa');
+ const {data,error:rpcError}=await db.rpc('cash_shift_report',{p_restaurant:s.restaurant.id,p_shift:null});
+ if(rpcError)throw rpcError;
+ s.cashCurrentShift=data?.shift?.status==='open'?data.shift:null;
 }
 async function loadCashReport(){
  if(!s.restaurant||!s.session)return;
@@ -211,6 +216,12 @@ function staffPage(){
  const occupied=s.locations.filter(x=>x.status!=='free').length;
  const pending=s.locations.filter(x=>x.status==='awaiting_payment');
  content='<div class="panel"><h2 class="section">💳 Caixa e recebimentos</h2><p class="muted">Selecione uma mesa para consultar o consumo e receber uma conta encaminhada pelo garçom. Pagamentos são demonstrativos nesta versão.</p></div>';
+ if(!s.cashCurrentShift){
+  content+='<div class="panel"><h2 class="section">🔓 Abrir Caixa</h2><p>Antes de iniciar os recebimentos, informe quanto dinheiro físico <strong>já existe no caixa</strong> para troco. Esse valor será o saldo inicial do expediente.</p>'+
+  '<form id="openCashShift"><label>Valor em dinheiro já existente no caixa (R$)</label><input name="amount" type="number" step="0.01" min="0" value="0" required><p><button type="submit" class="btn primary">Abrir Caixa</button></p></form></div>';
+ }else{
+  content+='<div class="panel"><h3>✅ Caixa aberto</h3><p>Aberto em: '+esc(cashDate(s.cashCurrentShift.opened_at))+'</p><p>Dinheiro inicial informado: <strong>'+money(s.cashCurrentShift.opening_cash)+'</strong></p><p class="tiny muted">As entradas, saídas e o fechamento podem ser consultados em Relatórios.</p></div>';
+ }
  content+='<div class="grid"><div class="stat"><span>Mesas ocupadas</span><strong>'+occupied+'/'+s.locations.length+'</strong></div><div class="stat"><span>Pedidos abertos</span><strong>'+s.orders.length+'</strong></div><div class="stat"><span>Contas solicitadas</span><strong>'+pending.length+'</strong></div></div>';
  content+='<div class="panel"><h2 class="section">🧾 Contas aguardando recebimento</h2>'+(pending.length?pending.map(l=>'<div class="order"><div class="row spread"><strong>Mesa '+l.number+'</strong>'+btn('Abrir conta','selecttable',l.id,'primary')+'</div></div>').join(''):'<p class="muted">Nenhuma conta aguardando pagamento.</p>')+'</div>';
  content+='<div class="panel"><h3>🖨️ Configurar impressora térmica</h3><label>Largura da bobina</label><select id="thermal-width"><option value="80" '+(s.thermalWidth==='80'?'selected':'')+'>80 mm (padrão)</option><option value="58" '+(s.thermalWidth==='58'?'selected':'')+'>58 mm</option></select><p class="tiny muted">Selecione sua impressora no diálogo do Chrome. Impressão direta sem confirmação requer integração específica com a impressora.</p></div>';
@@ -337,6 +348,8 @@ async function action(act,id){
  }
  if(act==='pay'){
   if(!staffPortal||!s.session||s.view!=='Caixa'||!validRole(['cashier','restaurant_admin','manager']))throw Error('Recebimentos estão disponíveis apenas na aba Caixa.');
+  await loadCurrentCashShift();
+  if(!s.cashCurrentShift)throw Error('Abra o Caixa e informe o dinheiro existente antes de registrar recebimentos.');
   const table=s.locations.find(l=>l.id===id),method=$('method')?.value;
   if(!table||!['cash','pix','card'].includes(method))throw Error('Selecione uma mesa e forma de recebimento válidas.');
   const lines=s.orders.filter(o=>o.location_id===id&&o.status!=='canceled').flatMap(o=>s.items.filter(i=>i.order_id===o.id).map(i=>({name:i.product_name,qty:i.quantity,unit_price:Number(i.unit_price||0),notes:i.notes||''})));
@@ -408,6 +421,7 @@ async function sync(){
    if(s.session&&!permittedViews().includes(s.view)){const allowed=permittedViews();if(allowed.length)s.view=allowed[0];}
    if(s.session&&s.view==='Superadmin'&&s.platform){const r=await db.from('restaurants').select('id,name,beach,status,is_demo');if(!r.error)s.allRestaurants=r.data;}
    if(s.session)await staffData();
+   if(s.session&&s.view==='Caixa')await loadCurrentCashShift();
    if(s.session&&s.view==='Relatórios')await loadCashReport();
   }
   render();
@@ -529,19 +543,24 @@ document.addEventListener('submit',async e=>{
   e.preventDefault();
   const form=e.target,submit=form.querySelector('button[type="submit"]');
   try{
-   if(!s.cashReport||!s.restaurant)throw Error('Relatório indisponível');
+   if(!s.restaurant)throw Error('Restaurante não selecionado.');
+   if(form.id==='openCashShift'&&s.view!=='Caixa')throw Error('A abertura deve ser feita na aba Caixa.');
+   if(form.id!=='openCashShift'&&(!s.cashReport||s.view!=='Relatórios'))throw Error('Abra Relatórios para registrar a movimentação ou encerrar o turno.');
    const data=new FormData(form),amount=Number(data.get('amount')),description=String(data.get('description')||''),action=form.id==='openCashShift'?'open':form.id==='closeCashShift'?'close':'movement';
    if(!Number.isFinite(amount)||amount<0||(action==='movement'&&amount===0))throw Error('Informe um valor válido.');
    if(action==='close'&&!confirm('Confirma o fechamento definitivo do turno com o valor contado?'))return;
    if(submit)submit.disabled=true;
    const {data:result,error:rpcError}=await db.rpc('cash_shift_action',{
-    p_action:action,p_restaurant:s.restaurant.id,p_shift:s.cashReport.shift?.id||null,
+    p_action:action,p_restaurant:s.restaurant.id,p_shift:action==='open'?null:s.cashReport.shift?.id||null,
     p_amount:amount,p_kind:action==='movement'?String(data.get('kind')):null,p_description:description||null
    });
    if(rpcError)throw rpcError;
    if(!result?.ok)throw Error('Não foi possível confirmar a operação.');
-   s.reportShiftId=null;editingForms.delete(form);await loadCashReport();render(true);
-   notify(action==='open'?'Turno aberto.':action==='movement'?'Movimentação registrada.':'Turno fechado. Diferença: '+money(result.difference));
+   s.reportShiftId=null;editingForms.delete(form);
+   if(action==='open'||action==='close')await loadCurrentCashShift();
+   if(action!=='open')await loadCashReport();
+   render(true);
+   notify(action==='open'?'Caixa aberto com saldo inicial de '+money(amount)+'.':action==='movement'?'Movimentação registrada.':'Turno fechado. Diferença: '+money(result.difference));
   }catch(x){error(x);}finally{if(submit)submit.disabled=false;}
   return;
  }
@@ -623,7 +642,9 @@ async function init(){
  db.channel('ementa360-staff-v4').on('postgres_changes',{event:'*',schema:'public',table:'orders'},()=>{if(s.view!=='Cliente')sync()})
  .on('postgres_changes',{event:'*',schema:'public',table:'waiter_calls'},()=>{if(s.view!=='Cliente')sync()})
  .on('postgres_changes',{event:'*',schema:'public',table:'service_locations'},()=>{if(s.view!=='Cliente')sync()}).subscribe();
- setInterval(async()=>{if(staffPortal&&['Garçom','Cozinha','Caixa','Restaurante','Relatórios'].includes(s.view)&&s.session){try{await staffData();if(s.view==='Relatórios')await loadCashReport();if(!activeDraft())render();}catch(e){console.warn(e);}}},12000);
+ setInterval(async()=>{if(staffPortal&&['Garçom','Cozinha','Caixa','Restaurante','Relatórios'].includes(s.view)&&s.session){try{await staffData();if(s.view==='Relatórios')await loadCashReport();
+  if(s.view==='Caixa')await loadCurrentCashShift();
+  if(!activeDraft())render();}catch(e){console.warn(e);}}},12000);
  setInterval(()=>{if(s.view==='Cliente'&&s.receipt)action('track');},12000);
 }
 init();
