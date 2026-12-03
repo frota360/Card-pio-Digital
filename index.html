@@ -23,7 +23,7 @@ const PUBLIC_KEY='sb_publishable_0GjDLJyySy7q7Xgu91KXfA_Px-xpK3H';
 const db=window.supabase?window.supabase.createClient(URL_DB,PUBLIC_KEY,{auth:{persistSession:true,autoRefreshToken:true}}):null;
 const params=new URLSearchParams(location.search);
 const staffPortal=params.get('equipe')==='1';
-const s={view:staffPortal?'Restaurante':'Cliente',restaurant:null,locations:[],categories:[],products:[],orders:[],items:[],calls:[],memberships:[],allRestaurants:[],session:null,platform:false,cart:{},flavorSelections:{},orderNote:'',cashReport:null,reportShiftId:null,lastReceipt:null,loc:null,receipt:null,sound:false,selectedTab:'Produtos',payment:'pix',staffRestaurant:null,category:'all',sending:false,recovery:new URLSearchParams(location.search).has('reset')||location.hash.includes('type=recovery')||location.hash.includes('type=invite')};
+const s={view:staffPortal?'Restaurante':'Cliente',restaurant:null,locations:[],categories:[],products:[],orders:[],items:[],calls:[],memberships:[],allRestaurants:[],session:null,platform:false,cart:{},flavorSelections:{},orderNote:'',cashReport:null,reportShiftId:null,lastReceipt:null,thermalWidth:'80',loc:null,receipt:null,sound:false,selectedTab:'Produtos',payment:'pix',staffRestaurant:null,category:'all',sending:false,recovery:new URLSearchParams(location.search).has('reset')||location.hash.includes('type=recovery')||location.hash.includes('type=invite')};
 const $=id=>document.getElementById(id);
 const esc=t=>String(t==null?'':t).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const money=n=>Number(n||0).toLocaleString('pt-BR',{style:'currency',currency:'BRL'});
@@ -214,6 +214,7 @@ function staffPage(){
  content='<div class="panel"><h2 class="section">💳 Caixa e recebimentos</h2><p class="muted">Selecione uma mesa para consultar o consumo e receber uma conta encaminhada pelo garçom. Pagamentos são demonstrativos nesta versão.</p></div>';
  content+='<div class="grid"><div class="stat"><span>Mesas ocupadas</span><strong>'+occupied+'/'+s.locations.length+'</strong></div><div class="stat"><span>Pedidos abertos</span><strong>'+s.orders.length+'</strong></div><div class="stat"><span>Contas solicitadas</span><strong>'+pending.length+'</strong></div></div>';
  content+='<div class="panel"><h2 class="section">🧾 Contas aguardando recebimento</h2>'+(pending.length?pending.map(l=>'<div class="order"><div class="row spread"><strong>Mesa '+l.number+'</strong>'+btn('Abrir conta','selecttable',l.id,'primary')+'</div></div>').join(''):'<p class="muted">Nenhuma conta aguardando pagamento.</p>')+'</div>';
+ content+='<div class="panel"><h3>🖨️ Configurar impressora térmica</h3><label>Largura da bobina</label><select id="thermal-width"><option value="80" '+(s.thermalWidth==='80'?'selected':'')+'>80 mm (padrão)</option><option value="58" '+(s.thermalWidth==='58'?'selected':'')+'>58 mm</option></select><p class="tiny muted">Selecione sua impressora no diálogo do Chrome. Impressão direta sem confirmação requer integração específica com a impressora.</p></div>';
  content+=(s.lastReceipt?'<div class="panel"><h3>🧾 Último comprovante</h3><p class="muted">Mesa '+esc(s.lastReceipt.table)+' · '+money(s.lastReceipt.amount)+'</p>'+btn('Reimprimir recibo','reprintReceipt','','primary')+'</div>':'');
  content+='<div class="panel"><h2 class="section">🪑 Mesas e caixa</h2><div class="tablegrid">'+s.locations.map(l=>'<button class="tablebtn '+(l.status==='free'?'':'chosen')+'" data-action="selecttable" data-id="'+esc(l.id)+'">Mesa '+l.number+'<small>'+esc(l.status)+'</small></button>').join('')+'</div><div id="table-details"></div></div>';
  }else{
@@ -427,25 +428,28 @@ document.addEventListener('click',async e=>{
 });
 document.addEventListener('change',async e=>{if(e.target.id==='location')s.loc=s.locations.find(x=>x.id===e.target.value)||s.loc;if(e.target.matches('[data-company-status]')){try{const r=await db.from('restaurants').update({status:e.target.value}).eq('id',e.target.dataset.companyStatus).select('id');if(r.error)throw r.error;notify('Situação atualizada com sucesso.');}catch(err){error(err);}}});
 document.addEventListener('change',async e=>{
+ if(e.target.id==='thermal-width')s.thermalWidth=e.target.value==='58'?'58':'80';
  if(e.target.id==='report-shift'){
   s.reportShiftId=e.target.value||null;try{await loadCashReport();render(true);}catch(x){error(x);}
  }
 });
 function printThermalReceipt(receipt,existingWindow){
  const win=existingWindow||window.open('','_blank','width=390,height=680');
+ const width=s.thermalWidth==='58'?'58':'80';
+ const bodyWidth=width==='58'?'52':'72';
  if(!win){notify('O navegador bloqueou a janela. Permita pop-ups e use Reimprimir recibo.',true);return;}
  const methodName={cash:'Dinheiro',pix:'Pix',card:'Cartão'};
  const safe=val=>esc(val==null?'':val);
  const rows=(receipt.lines||[]).map(i=>'<div class="item"><div>'+safe(i.qty)+'x '+safe(i.name)+(i.notes?' <small>'+safe(i.notes)+'</small>':'')+'</div></div>').join('');
  const html='<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">'+
- '<title>Recibo Mesa '+safe(receipt.table)+'</title><style>@page{size:80mm auto;margin:3mm}*{box-sizing:border-box}body{width:72mm;max-width:100%;margin:0 auto;background:#fff;color:#000;font:12px monospace}h1{font-size:16px;text-align:center;margin:8px 0}p{margin:4px 0}.center{text-align:center}.rule{border-top:1px dashed #000;margin:8px 0}.item{margin:5px 0}.item small{display:block;font-size:10px}.total{font-size:17px;font-weight:bold}.no-print{margin-top:16px;padding:9px;font-size:13px}@media print{.no-print{display:none}body{width:72mm;margin:0}}</style></head><body>'+
+ '<title>Recibo Mesa '+safe(receipt.table)+'</title><style>@page{size:'+width+'mm auto;margin:3mm}*{box-sizing:border-box}body{width:'+bodyWidth+'mm;max-width:100%;margin:0 auto;background:#fff;color:#000;font:12px monospace}h1{font-size:16px;text-align:center;margin:8px 0}p{margin:4px 0}.center{text-align:center}.rule{border-top:1px dashed #000;margin:8px 0}.item{margin:5px 0}.item small{display:block;font-size:10px}.total{font-size:17px;font-weight:bold}.no-print{margin-top:16px;padding:9px;font-size:13px}@media print{.no-print{display:none}body{width:'+bodyWidth+'mm;margin:0}}</style></head><body>'+
  '<h1>'+safe(receipt.restaurant)+'</h1><p class="center">COMPROVANTE DE RECEBIMENTO</p><p class="center">PAGAMENTO DEMONSTRATIVO</p><div class="rule"></div>'+
  '<p>Mesa: '+safe(receipt.table)+'</p><p>Data: '+safe(cashDate(receipt.issuedAt))+'</p><p>Nº: '+safe(receipt.paymentId)+'</p><p>Recebido por: '+safe(receipt.operator)+'</p><div class="rule"></div>'+
  (rows||'<p>Consumo encerrado no sistema.</p>')+'<div class="rule"></div><p>Forma: '+safe(methodName[receipt.method]||receipt.method)+'</p><p class="total">TOTAL '+safe(money(receipt.amount))+'</p>'+
  '<div class="rule"></div><p class="center">Obrigado pela preferência!</p><p class="center">Documento não fiscal. Não comprova transferência bancária.</p>'+
  '<button class="no-print" onclick="window.print()">Imprimir novamente</button></body></html>';
  win.document.open();win.document.write(html);win.document.close();win.focus();
- try{win.onload=()=>win.print();setTimeout(()=>{try{if(!win.closed)win.print();}catch(_){ }},250);}catch(_){/* Botão manual permanece disponível na janela. */}
+ setTimeout(()=>{try{if(!win.closed)win.print();}catch(_){/* Botão manual permanece disponível. */}},280);
 }
 function downloadCashReportPdf(){
  const r=s.cashReport;
