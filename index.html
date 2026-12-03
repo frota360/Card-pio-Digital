@@ -172,7 +172,8 @@ function cashShiftReportPage(){
  ['Diferença',shift.difference==null?'A conferir':money(shift.difference)]
  ].map(x=>'<div class="stat"><span>'+x[0]+'</span><strong>'+x[1]+'</strong></div>').join('')+'</div>'+
  '<p class="tiny muted">Fórmula: fundo inicial + recebimentos em dinheiro + suprimentos − sangrias − despesas. Pix e cartão aparecem no faturamento, mas não entram no dinheiro físico da gaveta.</p></div>';
- content+='<div class="panel"><h3>💰 Recebimentos por operador</h3><p class="tiny muted">O nome é de quem confirmou o recebimento. Pedidos feitos pelo QR Code não identificam automaticamente um vendedor.</p>'+
+ const byOperator=payments.reduce((acc,p)=>{const name=p.received_by||'Não identificado';if(!acc[name])acc[name]={count:0,total:0};acc[name].count++;acc[name].total+=Number(p.amount||0);return acc;},{});
+ content+='<div class="panel"><h3>💰 Recebimentos por operador</h3><p class="tiny muted">O nome é de quem confirmou o recebimento. Pedidos feitos pelo QR Code não identificam automaticamente um vendedor.</p>'+Object.entries(byOperator).map(([name,value])=>'<div class="row spread" style="padding:9px;border-bottom:1px solid var(--line)"><span><b>'+esc(name)+'</b><small class="muted"> · '+value.count+' recebimentos</small></span><strong>'+money(value.total)+'</strong></div>').join('')+
  (payments.length?payments.map(p=>'<div class="order"><div class="row spread"><strong>'+money(p.amount)+'</strong><span class="pill">'+esc(({cash:'Dinheiro',pix:'Pix',card:'Cartão'})[p.method]||p.method)+'</span></div><p>Operador: '+esc(p.received_by)+'</p><p class="tiny muted">Mesa '+esc(p.table||'?')+' · '+esc(cashDate(p.when))+'</p></div>').join(''):'<p class="muted">Sem recebimentos confirmados neste turno.</p>')+'</div>';
  content+='<div class="panel"><h3>📤 Entradas e saídas manuais</h3>'+
  (movements.length?movements.map(m=>'<div class="order"><strong>'+esc(({suprimento:'Suprimento',sangria:'Sangria',despesa:'Despesa'})[m.kind]||m.kind)+'</strong> — '+money(m.amount)+'<p>'+esc(m.description)+'</p><p class="tiny muted">'+esc(m.by)+' · '+esc(cashDate(m.when))+'</p></div>').join(''):'<p class="muted">Nenhuma movimentação manual neste turno.</p>')+'</div>';
@@ -414,7 +415,7 @@ document.addEventListener('change',async e=>{
 });
 function exportCashReportCsv(){
  const r=s.cashReport;if(!r?.shift)throw Error('Não há turno selecionado.');
- const csvCell=v=>'"'+String(v==null?'':v).replaceAll('"','""')+'"';
+ const csvCell=v=>{const value=String(v==null?'':v);const safe=/^[\\s]*[=+@-]/.test(value)?"'"+value:value;return '"'+safe.replaceAll('"','""')+'"';};
  const rows=[['Ementa360 - fechamento de caixa'],['Abertura',r.shift.opened_at],['Fechamento',r.shift.closed_at||'Aberto'],['Fundo inicial',r.shift.opening_cash],['Dinheiro',r.total_cash],['Pix',r.total_pix],['Cartão',r.total_card],['Suprimentos',r.total_in],['Saídas',r.total_out],['Dinheiro esperado',r.shift.expected_cash],['Dinheiro contado',r.shift.counted_cash],['Diferença',r.shift.difference],
  [],['RECEBIMENTOS'],['Data','Mesa','Método','Valor','Quem recebeu'],...(r.payments||[]).map(p=>[p.when,p.table,p.method,p.amount,p.received_by]),
  [],['MOVIMENTAÇÕES'],['Data','Tipo','Valor','Descrição','Responsável'],...(r.movements||[]).map(m=>[m.when,m.kind,m.amount,m.description,m.by])];
