@@ -22,7 +22,7 @@ const PUBLIC_KEY='sb_publishable_0GjDLJyySy7q7Xgu91KXfA_Px-xpK3H';
 const db=window.supabase?window.supabase.createClient(URL_DB,PUBLIC_KEY,{auth:{persistSession:true,autoRefreshToken:true}}):null;
 const params=new URLSearchParams(location.search);
 const staffPortal=params.get('equipe')==='1';
-const s={view:staffPortal?'Restaurante':'Cliente',restaurant:null,locations:[],categories:[],products:[],orders:[],items:[],calls:[],memberships:[],allRestaurants:[],session:null,platform:false,cart:{},loc:null,receipt:null,sound:false,selectedTab:'Produtos',payment:'pix',staffRestaurant:null,category:'all',sending:false,recovery:new URLSearchParams(location.search).has('reset')||location.hash.includes('type=recovery')||location.hash.includes('type=invite')};
+const s={view:staffPortal?'Restaurante':'Cliente',restaurant:null,locations:[],categories:[],products:[],orders:[],items:[],calls:[],memberships:[],allRestaurants:[],session:null,platform:false,cart:{},flavorSelections:{},orderNote:'',loc:null,receipt:null,sound:false,selectedTab:'Produtos',payment:'pix',staffRestaurant:null,category:'all',sending:false,recovery:new URLSearchParams(location.search).has('reset')||location.hash.includes('type=recovery')||location.hash.includes('type=invite')};
 const $=id=>document.getElementById(id);
 const esc=t=>String(t==null?'':t).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const money=n=>Number(n||0).toLocaleString('pt-BR',{style:'currency',currency:'BRL'});
@@ -71,7 +71,7 @@ async function publicData(){
  const [l,c,p]=await Promise.all([
  db.from('service_locations').select('id,number,kind,zone,status,qr_token').eq('restaurant_id',q.data.id).order('number'),
  db.from('menu_categories').select('id,name').eq('restaurant_id',q.data.id).order('sort_order'),
- db.from('menu_products').select('id,name,description,price,photo_url,available,category_id').eq('restaurant_id',q.data.id).order('sort_order')
+ db.from('menu_products').select('id,name,description,price,photo_url,available,category_id,flavor_options').eq('restaurant_id',q.data.id).order('sort_order')
  ]);
  for(const x of [l,c,p])if(x.error)throw x.error;
  s.locations=l.data;s.categories=c.data;s.products=p.data;
@@ -106,24 +106,29 @@ function recoveryPage(){
 function controls(){
  return '<div class="row spread"><span class="pill">👤 '+esc(s.session?.user?.email||'Usuário')+'</span><span>'+btn('🔑 Alterar minha senha','setpassword')+' '+btn('Sair','logout')+'</span></div>';
 }
+function cartParts(k){const i=k.indexOf('|');return {productId:i<0?k:k.slice(0,i),flavor:i<0?'':k.slice(i+1)};}
+function cartQuantity(id){return Object.keys(s.cart).reduce((total,k)=>total+(cartParts(k).productId===id?(s.cart[k]||0):0),0);}
 function productCard(p){
- const image=esc(p.photo_url||'https://images.unsplash.com/photo-1559847844-5315695dadae?w=550&q=75');
- const n=s.cart[p.id]||0;
- return '<article class="card"><img class="food" loading="lazy" src="'+image+'" alt="'+esc(p.name)+'" onerror="this.style.display=\'none\'">'+
- '<div class="content"><div class="pill">'+esc(s.categories.find(c=>c.id===p.category_id)?.name||'Cardápio')+'</div><h3>'+esc(p.name)+'</h3><p class="muted tiny">'+esc(p.description||'Especialidade da casa')+'</p>'+
- '<div class="row spread"><span class="price">'+money(p.price)+'</span><div class="qty">'+btn('−','minus',p.id,'alt small')+'<b>'+n+'</b>'+btn('+','plus',p.id,'primary small')+'</div></div></div></article>';
+ const img=esc(p.photo_url||'https://images.unsplash.com/photo-1559847844-5315695dadae?w=550&q=75');
+ const flavors=Array.isArray(p.flavor_options)?p.flavor_options:[],chosen=s.flavorSelections[p.id]||'';
+ const options=flavors.length?'<label>Escolha o sabor</label><select data-flavor-product="'+esc(p.id)+'"><option value="">Selecione o sabor</option>'+flavors.map(fl=>'<option value="'+esc(fl)+'" '+(chosen===fl?'selected':'')+'>'+esc(fl)+'</option>').join('')+'</select><p class="tiny muted">Para sabores diferentes, selecione um sabor e adicione cada unidade.</p>':'';
+ return '<article class="card"><img class="food" loading="lazy" src="'+img+'" alt="'+esc(p.name)+'" onerror="this.style.display=\'none\'">'+
+ '<div class="content"><div class="pill">'+esc(s.categories.find(cat=>cat.id===p.category_id)?.name||'Cardápio')+'</div><h3>'+esc(p.name)+'</h3><p class="muted tiny">'+esc(p.description||'Especialidade da casa')+'</p>'+
+ options+'<div class="row spread"><span class="price">'+money(p.price)+'</span><div class="qty">'+btn('−','minus',p.id,'alt small')+'<b>'+cartQuantity(p.id)+'</b>'+btn('+','plus',p.id,'primary small')+'</div></div></div></article>';
 }
 function clientPage(){
  let products=s.products.filter(p=>p.available&&(s.category==='all'||p.category_id===s.category));
   const categories='<div class="row" style="margin:14px 0">'+btn('Todos','category','all',s.category==='all'?'primary':'alt')+s.categories.map(c=>btn(c.name,'category',c.id,s.category===c.id?'primary':'alt')).join('')+'</div>';
- const sum=products.reduce((t,p)=>t+p.price*(s.cart[p.id]||0),0);
- const num=products.reduce((t,p)=>t+(s.cart[p.id]||0),0);
+ const lines=Object.entries(s.cart).filter(([k,n])=>n>0&&s.products.some(p=>p.id===cartParts(k).productId));
+ const sum=lines.reduce((t,[k,n])=>t+Number(s.products.find(p=>p.id===cartParts(k).productId).price)*n,0);
+ const num=lines.reduce((t,[,n])=>t+n,0);
+ const cartList=lines.map(([k,n])=>{const v=cartParts(k),p=s.products.find(x=>x.id===v.productId);return '<div class="row spread" style="border-top:1px solid var(--line);padding:9px 0"><span>'+n+'× '+esc(p.name)+(v.flavor?' — <b>'+esc(v.flavor)+'</b>':'')+'</span>'+btn('Remover 1','removeCart',k,'alt small')+'</div>';}).join('');
  const locationSelect=s.locations.length?'<select id="location">'+s.locations.map(l=>option(l.id,'Mesa '+String(l.number).padStart(2,'0')+' — '+l.status)).join('')+'</select>':'<p class="alert error">Leia o QR Code da mesa para fazer pedidos neste restaurante.</p>';
  return '<div class="panel"><div class="row spread"><div><h2 class="section">🍽️ Cardápio da Praia</h2><p class="muted">Escolha a mesa e faça o pedido para a cozinha.</p></div><span class="pill">'+products.length+' produtos disponíveis</span></div>'+
  '<label>Local de atendimento (QR de demonstração)</label>'+locationSelect+'<div class="row" style="margin-top:12px">'+btn('🔔 Chamar garçom','call')+btn('🧾 Pedir a conta','bill')+'</div></div>'+
  categories+'<div class="grid">'+products.map(productCard).join('')+'</div>'+
- '<div class="panel" style="margin-top:15px"><h2 class="section">🛒 Carrinho</h2><div class="row spread"><strong>'+num+' produtos</strong><strong class="price">'+money(sum)+'</strong></div>'+
- '<label>Observações</label><textarea id="notes" maxlength="500" rows="2" placeholder="Sem cebola, bebida gelada..."></textarea>'+
+ '<div class="panel" style="margin-top:15px"><h2 class="section">🛒 Carrinho</h2><div class="row spread"><strong>'+num+' produtos</strong><strong class="price">'+money(sum)+'</strong></div>'+cartList+
+ '<label>Observações</label><textarea id="notes" maxlength="500" rows="2" placeholder="Sem cebola, bebida gelada...">'+esc(s.orderNote||'')+'</textarea>'+
  '<p>'+btn('Confirmar pedido de teste','order','','primary')+'</p><div id="tracking"></div></div>';
 }
 function locName(id){return 'Mesa '+String(s.locations.find(l=>l.id===id)?.number||'?').padStart(2,'0');}
@@ -133,7 +138,7 @@ async function staffData(){
  db.from('orders').select('id,status,total,location_id,customer_note,created_at').eq('restaurant_id',s.restaurant.id).is('closed_at',null).order('created_at',{ascending:false}).limit(80),
  db.from('waiter_calls').select('id,type,status,location_id,created_at').eq('restaurant_id',s.restaurant.id).eq('status','pending').order('created_at',{ascending:false}),
  db.from('service_locations').select('id,number,qr_token,status').eq('restaurant_id',s.restaurant.id).order('number'),
- db.from('menu_products').select('id,name,description,price,photo_url,available,category_id').eq('restaurant_id',s.restaurant.id),
+ db.from('menu_products').select('id,name,description,price,photo_url,available,category_id,flavor_options').eq('restaurant_id',s.restaurant.id),
  db.from('order_items').select('id,order_id,product_name,quantity,station,status,notes').eq('restaurant_id',s.restaurant.id)
  ]);
  for(let x of [o,c,l,p,items])if(x.error)throw x.error;
@@ -154,7 +159,7 @@ function staffPage(){
  for(let c of s.calls)content+='<div class="order"><strong>'+esc(locName(c.location_id))+' — '+(c.type==='bill'?'🧾 Conta solicitada':'🔔 Atendimento')+'</strong><p class="muted">'+esc(new Date(c.created_at).toLocaleTimeString('pt-BR'))+'</p>'+btn(c.type==='bill'?'Encaminhar ao caixa':'Marcar atendida',c.type==='bill'?'forward_bill':'answer_call',c.id,'primary')+'</div>';
  content+='<div class="panel"><h2 class="section">Pedidos para entrega</h2>'+s.orders.filter(o=>['ready','out_for_delivery'].includes(o.status)).map(o=>'<div class="order"><strong>'+esc(locName(o.location_id))+'</strong> · '+esc(statusMap[o.status])+'<p>'+money(o.total)+'</p>'+btn(o.status==='ready'?'Sair para entrega':'Confirmar entrega',o.status==='ready'?'dispatch':'delivered',o.id,'primary')+'</div>').join('')+'</div>';
  }else if(s.view==='Cozinha'){
- content='<div class="panel"><h2 class="section">👨‍🍳 Cozinha e bar</h2><p class="muted">Marque cada item como pronto. O pedido só chama o garçom quando todos os itens estiverem prontos.</p>'+s.orders.filter(o=>['received','preparing'].includes(o.status)).map(o=>'<div class="order"><div class="row spread"><strong>'+esc(locName(o.location_id))+'</strong><span class="pill">'+esc(statusMap[o.status])+'</span></div><p class="muted">'+esc(o.customer_note||'Sem observações')+'</p>'+s.items.filter(x=>x.order_id===o.id).map(i=>'<div class="row spread" style="border-top:1px solid var(--line);padding:9px 0"><div><b>'+i.quantity+'× '+esc(i.product_name)+'</b><br><small class="muted">'+(i.station==='bar'?'🥤 Bar':'🍳 Cozinha')+' · '+esc(statusMap[i.status])+'</small></div>'+(i.status==='ready'?'✅':btn(i.status==='received'?'Preparar':'Marcar pronto',i.status==='received'?'item_prepare':'item_ready',i.id,'primary small'))+'</div>').join('')+'</div>').join('')+'</div>';
+ content='<div class="panel"><h2 class="section">👨‍🍳 Cozinha e bar</h2><p class="muted">Marque cada item como pronto. O pedido só chama o garçom quando todos os itens estiverem prontos.</p>'+s.orders.filter(o=>['received','preparing'].includes(o.status)).map(o=>'<div class="order"><div class="row spread"><strong>'+esc(locName(o.location_id))+'</strong><span class="pill">'+esc(statusMap[o.status])+'</span></div><p class="muted">'+esc(o.customer_note||'Sem observações')+'</p>'+s.items.filter(x=>x.order_id===o.id).map(i=>'<div class="row spread" style="border-top:1px solid var(--line);padding:9px 0"><div><b>'+i.quantity+'× '+esc(i.product_name)+'</b>'+(i.notes?'<div class="status">'+esc(i.notes)+'</div>':'')+'<br><small class="muted">'+(i.station==='bar'?'🥤 Bar':'🍳 Cozinha')+' · '+esc(statusMap[i.status])+'</small></div>'+(i.status==='ready'?'✅':btn(i.status==='received'?'Preparar':'Marcar pronto',i.status==='received'?'item_prepare':'item_ready',i.id,'primary small'))+'</div>').join('')+'</div>').join('')+'</div>';
  }else if(s.view==='Caixa'){
  const occupied=s.locations.filter(x=>x.status!=='free').length;
  const pending=s.locations.filter(x=>x.status==='awaiting_payment');
@@ -212,7 +217,13 @@ async function action(act,id){
   if(control)control.textContent=visible?'Ocultar senhas':'Mostrar senhas';
   return;
  }
- if(act==='plus'||act==='minus'){s.cart[id]=Math.max(0,(s.cart[id]||0)+(act==='plus'?1:-1));render();return;}
+ if(act==='plus'||act==='minus'){
+  const p=s.products.find(x=>x.id===id);if(!p)throw Error('Produto não encontrado.');
+  const flavors=Array.isArray(p.flavor_options)?p.flavor_options:[],flavor=flavors.length?String(s.flavorSelections[id]||''):'';
+  if(flavors.length&&!flavors.includes(flavor))throw Error('Escolha um sabor para '+p.name+'.');
+  const key=id+(flavor?'|'+flavor:'');s.cart[key]=Math.max(0,(s.cart[key]||0)+(act==='plus'?1:-1));render();return;
+ }
+ if(act==='removeCart'){s.cart[id]=Math.max(0,(s.cart[id]||0)-1);render();return;}
  if(act==='sound'){s.sound=true;beep();notify('Som ativado. Chamadas novas serão verificadas em tempo real e por atualização periódica.');return;}
  if(act==='setpassword'){
    if(!staffPortal)throw Error('Abra o acesso da equipe para alterar a senha.');
@@ -244,12 +255,12 @@ async function action(act,id){
   if(res.error)throw res.error;notify(act==='bill'?'Conta solicitada à equipe':'Garçom chamado para '+locName(s.loc.id));return;
  }
  if(act==='order'){
-  const items=Object.keys(s.cart).filter(k=>s.cart[k]>0).map(k=>({product_id:k,quantity:s.cart[k]}));
+  const items=Object.keys(s.cart).filter(k=>s.cart[k]>0).map(k=>{const v=cartParts(k);return {product_id:v.productId,quantity:s.cart[k],...(v.flavor?{flavor:v.flavor}:{})};});
   if(!items.length)throw Error('Adicione ao menos um produto.');
   const qr=s.locations.find(x=>x.id===s.loc?.id)?.qr_token;
   if(!qr)throw Error('Mesa não selecionada');
-  const res=await db.rpc('place_order',{p_qr:qr,p_items:items,p_note:$('notes')?.value||''});
-  if(res.error)throw res.error;s.cart={};s.receipt=res.data.receipt_token;
+  const res=await db.rpc('place_order',{p_qr:qr,p_items:items,p_note:s.orderNote||''});
+  if(res.error)throw res.error;s.cart={};s.flavorSelections={};s.orderNote='';s.receipt=res.data.receipt_token;
    try{sessionStorage.setItem('ementa360:receipt:'+s.restaurant.slug,s.receipt);}catch(_){}
    render();notify('Pedido enviado à cozinha! Total confirmado: '+money(res.data.total));await action('track');return;
  }
@@ -288,10 +299,10 @@ async function action(act,id){
    new window.QRCode($('qr-image'),{text:link,width:230,height:230,correctLevel:window.QRCode.CorrectLevel.M});
    preview.scrollIntoView({behavior:'smooth',block:'nearest'});return;
  }
- if(act==='newproduct'){if(!validRole(['restaurant_admin','manager']))throw Error('Sem permissão');$('editor').innerHTML='<div class="panel"><h2>Novo produto</h2><form id="productForm" data-product="new"><label>Nome</label><input name="name" required><label>Descrição</label><textarea name="description"></textarea><label>Categoria</label><select name="category">'+s.categories.map(c=>option(c.id,c.name)).join('')+'</select><label>Preço</label><input name="price" type="number" step="0.01" min="0" required><label>Foto</label><input type="file" name="photo" accept="image/jpeg,image/png,image/webp"><p><button type="submit" class="btn primary">Cadastrar</button></p></form></div>';window.scrollTo({top:0,behavior:'smooth'});return;}
+ if(act==='newproduct'){if(!validRole(['restaurant_admin','manager']))throw Error('Sem permissão');$('editor').innerHTML='<div class="panel"><h2>Novo produto</h2><form id="productForm" data-product="new"><label>Nome</label><input name="name" required><label>Descrição</label><textarea name="description"></textarea><label>Sabores (um por linha, opcional)</label><textarea name="flavors" rows="4" maxlength="1600" placeholder="Laranja&#10;Acerola&#10;Maracujá"></textarea><label>Categoria</label><select name="category">'+s.categories.map(c=>option(c.id,c.name)).join('')+'</select><label>Preço</label><input name="price" type="number" step="0.01" min="0" required><label>Foto</label><input type="file" name="photo" accept="image/jpeg,image/png,image/webp"><p><button type="submit" class="btn primary">Cadastrar</button></p></form></div>';window.scrollTo({top:0,behavior:'smooth'});return;}
  if(act==='edit'){
   const p=s.products.find(p=>p.id===id);if(!p)return;
-  $('editor').innerHTML='<div class="panel"><h2>Editar produto: '+esc(p.name)+'</h2><form id="productForm" data-product="'+esc(p.id)+'"><label>Nome</label><input name="name" maxlength="100" value="'+esc(p.name)+'" required><label>Descrição</label><textarea name="description">'+esc(p.description||'')+'</textarea><label>Preço</label><input name="price" type="number" step="0.01" min="0" value="'+Number(p.price)+'" required><label>Categoria</label><select name="category">'+s.categories.map(c=>'<option value="'+esc(c.id)+'" '+(p.category_id===c.id?'selected':'')+'>'+esc(c.name)+'</option>').join('')+'</select><label>Disponibilidade</label><select name="available"><option value="true" '+(p.available?'selected':'')+'>Disponível</option><option value="false" '+(!p.available?'selected':'')+'>Esgotado</option></select><label>Foto do prato</label><input name="photo" type="file" accept="image/jpeg,image/png,image/webp"><p><button class="btn primary" type="submit">Salvar produto</button></p></form></div>';
+  $('editor').innerHTML='<div class="panel"><h2>Editar produto: '+esc(p.name)+'</h2><form id="productForm" data-product="'+esc(p.id)+'"><label>Nome</label><input name="name" maxlength="100" value="'+esc(p.name)+'" required><label>Descrição</label><textarea name="description">'+esc(p.description||'')+'</textarea><label>Sabores (um por linha, opcional)</label><textarea name="flavors" rows="4" maxlength="1600">'+esc((p.flavor_options||[]).join('\n'))+'</textarea><label>Preço</label><input name="price" type="number" step="0.01" min="0" value="'+Number(p.price)+'" required><label>Categoria</label><select name="category">'+s.categories.map(c=>'<option value="'+esc(c.id)+'" '+(p.category_id===c.id?'selected':'')+'>'+esc(c.name)+'</option>').join('')+'</select><label>Disponibilidade</label><select name="available"><option value="true" '+(p.available?'selected':'')+'>Disponível</option><option value="false" '+(!p.available?'selected':'')+'>Esgotado</option></select><label>Foto do prato</label><input name="photo" type="file" accept="image/jpeg,image/png,image/webp"><p><button class="btn primary" type="submit">Salvar produto</button></p></form></div>';
   window.scrollTo({top:0,behavior:'smooth'});return;
  }
  }catch(e){error(e);}finally{if(['order','call','bill'].includes(act))s.sending=false;}
@@ -301,7 +312,9 @@ async function saveProduct(form){
  const id=form.dataset.product,p=s.products.find(x=>x.id===id);if(!p&&id!=='new')throw Error('Produto não encontrado');
  const data=new FormData(form),name=String(data.get('name')||'').trim(),price=Number(data.get('price'));
  if(!name||!Number.isFinite(price)||price<0)throw Error('Nome ou preço inválido');
- const values={name,description:String(data.get('description')||'').slice(0,500),price};
+ const flavors=String(data.get('flavors')||'').split(/\r?\n|,/).map(x=>x.trim()).filter(Boolean);
+  if(flavors.length>30||flavors.some(x=>x.length>60||x.includes('|'))||new Set(flavors.map(x=>x.toLocaleLowerCase('pt-BR'))).size!==flavors.length)throw Error('Informe até 30 sabores diferentes, um por linha, com até 60 caracteres cada.');
+  const values={name,description:String(data.get('description')||'').slice(0,500),price,flavor_options:flavors};
  const category=String(data.get('category')||'');if(category)values.category_id=category;
  if(id!=='new')values.available=String(data.get('available'))!=='false';
  if(id==='new'){values.restaurant_id=s.restaurant.id;values.category_id=String(data.get('category')||'')||null;values.available=true;}
@@ -332,8 +345,8 @@ async function sync(){
   render();
  }catch(e){error(e);}
 }
-document.addEventListener('input',e=>{const form=e.target.closest('form');if(staffPortal&&form&&$('app').contains(form))editingForms.add(form);});
-document.addEventListener('change',e=>{const form=e.target.closest('form');if(staffPortal&&form&&$('app').contains(form))editingForms.add(form);});
+document.addEventListener('input',e=>{if(e.target.id==='notes')s.orderNote=e.target.value;const form=e.target.closest('form');if(staffPortal&&form&&$('app').contains(form))editingForms.add(form);});
+document.addEventListener('change',e=>{if(e.target.matches('[data-flavor-product]'))s.flavorSelections[e.target.dataset.flavorProduct]=e.target.value;const form=e.target.closest('form');if(staffPortal&&form&&$('app').contains(form))editingForms.add(form);});
 document.addEventListener('click',async e=>{
  const v=e.target.closest('[data-view]');if(v){
    if(!staffPortal)return;
