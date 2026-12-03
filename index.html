@@ -14,7 +14,6 @@
 <nav class="nav" id="nav" aria-label="Navegação principal"></nav><div id="flash"></div><section id="editor" aria-label="Formulário em edição"></section><main id="app"></main><footer class="footer">Ementa360 Beach 4.0 · A Empresa Teste é fictícia · Não processa pagamentos reais<br><a href="legacy-v3.4.html">Abrir versão local anterior 3.4</a></footer></div>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.49.10/dist/umd/supabase.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
-<script defer src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.2/jspdf.umd.min.js"></script>
 <script>
 (function(){
 'use strict';
@@ -452,48 +451,69 @@ function printThermalReceipt(receipt,existingWindow){
  setTimeout(()=>{try{if(!win.closed)win.print();}catch(_){/* Botão manual permanece disponível. */}},280);
 }
 function downloadCashReportPdf(){
- const r=s.cashReport;
- if(!r?.shift)throw Error('Não há turno selecionado para exportar.');
- if(!window.jspdf?.jsPDF)throw Error('Biblioteca de PDF indisponível. Verifique sua conexão e tente novamente.');
- const pdf=new window.jspdf.jsPDF({orientation:'portrait',unit:'mm',format:'a4'});
- const pageW=210,margin=14,usable=pageW-2*margin;let y=18;
- const safe=t=>String(t==null?'':t).replace(/[\u0000-\u001f]/g,' ');
- const page=()=>{pdf.addPage();y=18;};
- const textLine=(val,opts={})=>{
-  const size=opts.size||10;pdf.setFont('helvetica',opts.bold?'bold':'normal');pdf.setFontSize(size);
-  const parts=pdf.splitTextToSize(safe(val),usable);
-  const step=size*0.47;
-  for(const line of parts){if(y+step>281)page();pdf.text(line,margin,y);y+=step;}
-  y+=opts.gap==null?1.3:opts.gap;
+ const r=s.cashReport;if(!r?.shift)throw Error('Não há turno selecionado para exportar.');
+ // PDF gerado localmente, sem dependências de CDN.
+ const pages=[[]];let y=795;
+ const clean=x=>String(x==null?'':x).replace(/[\r\n\t]/g,' ').replace(/[–—]/g,'-').replace(/[^\x20-\x7e\u00a0-\u00ff]/g,'?');
+ const escapePdf=x=>clean(x).replace(/\\/g,'\\\\').replace(/\(/g,'\\(').replace(/\)/g,'\\)').replace(/[\u00a0-\u00ff]/g,ch=>'\\'+ch.charCodeAt(0).toString(8).padStart(3,'0'));
+ const line=(value,size=10,bold=false)=>{
+  const words=clean(value).split(/\s+/),max=Math.floor(495/(size*.53));let current='';
+  const emit=text=>{if(y<54){pages.push([]);y=795;}pages[pages.length-1].push({text,size,bold,y});y-=size*1.55;};
+  for(const word of words){
+   if(!word)continue;
+   if(current&&current.length+1+word.length>max){emit(current);current='';}
+   if(word.length>max){if(current){emit(current);current='';}for(let i=0;i<word.length;i+=max)emit(word.slice(i,i+max));}
+   else current+=(current?' ':'')+word;
+  }if(current)emit(current);y-=3;
  };
- const head=(val)=>{if(y>262)page();y+=3;textLine(val,{size:12,bold:true,gap:3});};
- textLine('EMENTA360 BEACH - RELATORIO DE CAIXA',{size:16,bold:true,gap:4});
- textLine('Restaurante: '+s.restaurant.name,{bold:true});
- textLine('Turno: '+cashDate(r.shift.opened_at)+' ate '+cashDate(r.shift.closed_at||new Date().toISOString()));
- textLine('Situacao: '+(r.shift.status==='open'?'EM ANDAMENTO':'FECHADO'));
- textLine('Valores demonstrativos - nenhum pagamento real processado',{size:8,gap:4});
- head('RESUMO FINANCEIRO');
- for(const [label,value] of [
- ['Fundo inicial',r.shift.opening_cash],['Entradas em dinheiro',r.total_cash],['Entradas Pix',r.total_pix],['Entradas cartao',r.total_card],
- ['Total recebido',r.total_receipts],['Suprimentos',r.total_in],['Sangrias e despesas',r.total_out],
- ['Dinheiro esperado',r.shift.expected_cash],['Dinheiro contado',r.shift.counted_cash],['Diferenca de caixa',r.shift.difference]
- ])textLine(label+': '+(value==null?'A conferir':money(value)));
- head('RECEBIMENTOS - POR OPERADOR');
- const perUser=(r.payments||[]).reduce((acc,p)=>{const n=p.received_by||'Nao identificado';if(!acc[n])acc[n]={total:0,count:0};acc[n].total+=Number(p.amount||0);acc[n].count++;return acc;},{});
- if(!Object.keys(perUser).length)textLine('Nenhum recebimento no turno.');
- for(const [operator,item] of Object.entries(perUser))textLine(operator+' - '+item.count+' recebimentos - '+money(item.total));
- head('RECEBIMENTOS DETALHADOS');
- if(!(r.payments||[]).length)textLine('Nenhum recebimento.');
- for(const p of r.payments||[])textLine(cashDate(p.when)+' | Mesa '+(p.table||'?')+' | '+({cash:'Dinheiro',pix:'Pix',card:'Cartao'}[p.method]||p.method)+' | '+money(p.amount)+' | '+(p.received_by||'Nao identificado'),{size:9});
- head('MOVIMENTACOES DE CAIXA');
- if(!(r.movements||[]).length)textLine('Nenhuma movimentacao.');
- for(const m of r.movements||[])textLine(cashDate(m.when)+' | '+m.kind+' | '+money(m.amount)+' | '+m.description+' | '+m.by,{size:9});
- head('CONFERENCIA');
- textLine('Dinheiro contado: '+(r.shift.counted_cash==null?'Ainda nao informado':money(r.shift.counted_cash)));
- textLine('Diferenca apurada: '+(r.shift.difference==null?'A conferir':money(r.shift.difference)));
- textLine('Operador que recebeu nao equivale necessariamente ao vendedor. Pedidos por QR Code nao identificam vendedor.',{size:8});
- const pages=pdf.internal.getNumberOfPages();for(let p=1;p<=pages;p++){pdf.setPage(p);pdf.setFontSize(8);pdf.setTextColor(110);pdf.text('Ementa360 - pagina '+p+' de '+pages,margin,291);}
- pdf.save('ementa360-fechamento-'+r.shift.opened_at.slice(0,10)+'.pdf');
+ const heading=x=>{y-=8;line(x,12,true);y-=4;};
+ line('EMENTA360 BEACH - RELATÓRIO DE FECHAMENTO DE CAIXA',16,true);
+ line('Restaurante: '+(s.restaurant?.name||'Não identificado'),11,true);
+ line('Turno: '+cashDate(r.shift.opened_at)+' até '+cashDate(r.shift.closed_at||new Date().toISOString()));
+ line('Status: '+(r.shift.status==='open'?'ABERTO':'FECHADO'));
+ line('Valores demonstrativos - documento não fiscal.',9);
+ heading('RESUMO FINANCEIRO');
+ for(const [key,value] of [
+  ['Fundo inicial',r.shift.opening_cash],['Dinheiro recebido',r.total_cash],
+  ['Pix recebido',r.total_pix],['Cartão recebido',r.total_card],['Total recebido',r.total_receipts],
+  ['Suprimentos',r.total_in],['Sangrias e despesas',r.total_out],
+  ['Dinheiro esperado',r.shift.expected_cash],['Dinheiro contado',r.shift.counted_cash],
+  ['Diferença de caixa',r.shift.difference]
+ ])line(key+': '+(value==null?'A conferir':money(value)));
+ heading('RECEBIMENTOS POR OPERADOR');
+ const groups=(r.payments||[]).reduce((all,p)=>{const n=p.received_by||'Não identificado';all[n]??={count:0,total:0};all[n].count++;all[n].total+=Number(p.amount||0);return all;},{});
+ if(!Object.keys(groups).length)line('Sem recebimentos no turno.');
+ for(const [name,totals] of Object.entries(groups))line(name+' - '+totals.count+' recebimentos - '+money(totals.total));
+ heading('RECEBIMENTOS DETALHADOS');
+ if(!(r.payments||[]).length)line('Nenhum recebimento.');
+ for(const p of r.payments||[])line(cashDate(p.when)+' | Mesa '+(p.table||'?')+' | '+({cash:'Dinheiro',pix:'Pix',card:'Cartão'}[p.method]||p.method)+' | '+money(p.amount)+' | '+(p.received_by||'Não identificado'),9);
+ heading('MOVIMENTAÇÕES MANUAIS');
+ if(!(r.movements||[]).length)line('Nenhuma movimentação no turno.');
+ for(const m of r.movements||[])line(cashDate(m.when)+' | '+m.kind+' | '+money(m.amount)+' | '+m.description+' | '+m.by,9);
+ heading('CONFERÊNCIA');
+ line('Dinheiro contado: '+(r.shift.counted_cash==null?'Não informado':money(r.shift.counted_cash)));
+ line('Diferença: '+(r.shift.difference==null?'A conferir':money(r.shift.difference)));
+ line('O operador que recebeu pode não ser o vendedor do pedido.',9);
+ line('Pedidos por QR Code não registram automaticamente o vendedor.',9);
+ const objs=[],refs=[];objs[1]='<< /Type /Catalog /Pages 2 0 R >>';
+ objs[3]='<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>';
+ objs[4]='<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>';
+ for(let i=0;i<pages.length;i++){
+  const contentId=5+2*i,pageId=contentId+1;refs.push(pageId+' 0 R');
+  const cmds=pages[i].map(t=>'BT /F'+(t.bold?'2':'1')+' '+t.size+' Tf 45 '+t.y.toFixed(2)+' Td ('+escapePdf(t.text)+') Tj ET');
+  cmds.push('BT /F1 8 Tf 45 27 Td ('+escapePdf('Ementa360 | Página '+(i+1)+' de '+pages.length)+') Tj ET');
+  const stream=cmds.join('\n')+'\n';
+  objs[contentId]='<< /Length '+stream.length+' >>\nstream\n'+stream+'endstream';
+  objs[pageId]='<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595.28 841.89] /Resources << /Font << /F1 3 0 R /F2 4 0 R >> >> /Contents '+contentId+' 0 R >>';
+ }
+ objs[2]='<< /Type /Pages /Kids ['+refs.join(' ')+'] /Count '+pages.length+' >>';
+ let raw='%PDF-1.4\n',offsets=[0];
+ for(let i=1;i<objs.length;i++){offsets[i]=raw.length;raw+=i+' 0 obj\n'+objs[i]+'\nendobj\n';}
+ const startxref=raw.length;raw+='xref\n0 '+objs.length+'\n0000000000 65535 f \n';
+ for(let i=1;i<objs.length;i++)raw+=String(offsets[i]).padStart(10,'0')+' 00000 n \n';
+ raw+='trailer\n<< /Size '+objs.length+' /Root 1 0 R >>\nstartxref\n'+startxref+'\n%%EOF\n';
+ const blob=new Blob([raw],{type:'application/pdf'}),url=URL.createObjectURL(blob),a=document.createElement('a');
+ a.href=url;a.download='ementa360-fechamento-'+r.shift.opened_at.slice(0,10)+'.pdf';document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),2000);
 }
 function exportCashReportCsv(){
  const r=s.cashReport;if(!r?.shift)throw Error('Não há turno selecionado.');
